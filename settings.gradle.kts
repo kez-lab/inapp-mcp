@@ -1,0 +1,27 @@
+pluginManagement {
+  repositories {
+    google()
+    mavenCentral()
+    gradlePluginPortal()
+  }
+}
+
+dependencyResolutionManagement {
+  repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+  repositories {
+    google()
+    mavenCentral()
+  }
+}
+
+rootProject.name = "inapp-mcp"
+
+include(":inapp-mcp-core")
+include(":inapp-mcp-core-no-op")
+include(":inapp-mcp-okhttp")
+include(":inapp-mcp-okhttp-no-op")
+include(":inapp-mcp-retrofit")
+include(":inapp-mcp-retrofit-no-op")
+include(":inapp-mcp-ktor")
+include(":inapp-mcp-ktor-no-op")
+include(":sample-android")
