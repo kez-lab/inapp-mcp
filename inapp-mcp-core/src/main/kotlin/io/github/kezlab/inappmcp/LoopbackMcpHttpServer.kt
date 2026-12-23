@@ -9,6 +9,7 @@ import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.net.SocketException
+import java.net.URLDecoder
 import java.nio.charset.StandardCharsets
 import java.util.Locale
 import java.util.concurrent.ExecutorService
@@ -103,6 +104,7 @@ internal class LoopbackMcpHttpServer(
       }
 
       val pathOnly = request.path.substringBefore('?')
+      val queryString = request.path.substringAfter('?', "")
       when {
         request.method == "GET" && pathOnly == "/health" -> {
           val health = MiniJson.stringify(
@@ -110,6 +112,9 @@ internal class LoopbackMcpHttpServer(
               "status" to "ok",
               "transport" to "stateless-streamable-http",
               "endpoint" to "/mcp",
+              "actionsEndpoint" to "/actions",
+              "toolExposureMode" to config.toolExposureMode.name,
+              "toolCount" to owner.registeredToolCount(),
               "serverName" to config.serverName,
               "instanceId" to owner.instanceId,
               "pid" to owner.pid,
@@ -117,6 +122,35 @@ internal class LoopbackMcpHttpServer(
             ),
           )
           writeResponse(output, 200, "OK", health)
+        }
+        request.method == "GET" && pathOnly == "/actions" -> {
+          val params = parseQueryParams(queryString)
+          val includeSchema = params["schema"]?.let { it.equals("true", ignoreCase = true) || it == "1" }
+          val discovered = owner.discoverActions(
+            namespace = params["namespace"],
+            query = params["query"],
+            toolName = params["tool"],
+            includeSchema = includeSchema,
+          )
+          writeResponse(output, 200, "OK", MiniJson.stringify(discovered, pretty = true))
+        }
+        request.method == "GET" && pathOnly.startsWith("/actions/") -> {
+          val actionName = urlDecode(pathOnly.removePrefix("/actions/").trim('/'))
+          val described = owner.describeAction(actionName)
+          if (described == null) {
+            writeResponse(
+              output = output,
+              statusCode = 404,
+              reason = "Not Found",
+              jsonBody = MiniJson.stringify(linkedMapOf("ok" to false, "error" to "Unknown action '$actionName'.")),
+            )
+          } else {
+            writeResponse(output, 200, "OK", MiniJson.stringify(described, pretty = true))
+          }
+        }
+        request.method == "POST" && pathOnly.startsWith("/actions/") -> {
+          val actionName = urlDecode(pathOnly.removePrefix("/actions/").trim('/'))
+          handleActionPost(actionName, request.body, output)
         }
         request.method == "POST" && pathOnly == "/mcp" -> {
           handleMcpPost(request.body, output)
@@ -127,6 +161,67 @@ internal class LoopbackMcpHttpServer(
       }
     }
   }
+
+  private fun handleActionPost(actionName: String, rawBody: String, output: OutputStream) {
+    val arguments = if (rawBody.isBlank()) {
+      emptyMap()
+    } else {
+      try {
+        MiniJson.parseObject(rawBody)
+      } catch (e: Throwable) {
+        val body = MiniJson.stringify(
+          linkedMapOf("ok" to false, "action" to actionName, "error" to "Invalid JSON body: ${e.message}"),
+        )
+        writeResponse(output, 400, "Bad Request", body)
+        return
+      }
+    }
+
+    val result = owner.invokeTool(actionName, arguments)
+    if (result.isError) {
+      val status = if (result.text.startsWith("Unknown tool ")) 404 else 400
+      val reason = if (status == 404) "Not Found" else "Bad Request"
+      val body = MiniJson.stringify(
+        linkedMapOf("ok" to false, "action" to actionName, "error" to result.text),
+        pretty = true,
+      )
+      writeResponse(output, status, reason, body)
+      return
+    }
+
+    val structured = parseStructuredOrText(result.text)
+    val body = MiniJson.stringify(
+      linkedMapOf("ok" to true, "action" to actionName, "result" to structured),
+      pretty = true,
+    )
+    writeResponse(output, 200, "OK", body)
+  }
+
+  private fun parseStructuredOrText(text: String): Any? {
+    val trimmed = text.trim()
+    if ((trimmed.startsWith("{") && trimmed.endsWith("}")) || (trimmed.startsWith("[") && trimmed.endsWith("]"))) {
+      return runCatching { MiniJson.parse(trimmed) }.getOrElse { text }
+    }
+    return text
+  }
+
+  private fun parseQueryParams(query: String): Map<String, String> {
+    if (query.isBlank()) return emptyMap()
+    val out = LinkedHashMap<String, String>()
+    for (pair in query.split('&')) {
+      if (pair.isBlank()) continue
+      val eq = pair.indexOf('=')
+      if (eq < 0) {
+        out[urlDecode(pair)] = ""
+      } else {
+        out[urlDecode(pair.substring(0, eq))] = urlDecode(pair.substring(eq + 1))
+      }
+    }
+    return out
+  }
+
+  private fun urlDecode(value: String): String =
+    runCatching { URLDecoder.decode(value, "UTF-8") }.getOrElse { value }
 
   @Suppress("UNCHECKED_CAST")
   private fun handleMcpPost(rawBody: String, output: OutputStream) {

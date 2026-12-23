@@ -41,6 +41,9 @@ internal class DefaultInAppMcpServer(
     )
     server.start()
     httpServer = server
+    if (config.logStartupBanner) {
+      emitStartupBanner(server.boundPort)
+    }
     return this
   }
 
@@ -163,7 +166,12 @@ internal class DefaultInAppMcpServer(
   override fun registeredEndpoints(): List<EndpointDescriptor> =
     endpoints.sortedWith(compareBy<EndpointDescriptor> { it.path }.thenBy { it.httpMethod })
 
+  internal fun registeredToolCount(): Int = tools.size
+
   internal fun listToolDescriptors(): List<Map<String, Any?>> {
+    if (config.toolExposureMode == ToolExposureMode.COMPACT) {
+      return compactMetaToolDescriptors()
+    }
     return tools.values.sortedBy { it.name }.map { tool ->
       val schema = copySchemaForWire(tool)
       linkedMapOf<String, Any?>(
@@ -172,6 +180,102 @@ internal class DefaultInAppMcpServer(
         "inputSchema" to schema,
       )
     }
+  }
+
+  private fun compactMetaToolDescriptors(): List<Map<String, Any?>> {
+    val discoverSchema = ToolSchemaBuilder().apply {
+      string("namespace", description = "Optional namespace prefix filter (e.g. api, db, prefs, mcp, auth)")
+      string("query", description = "Optional case-insensitive substring filter on action name or description")
+      string("tool", description = "Optional exact action name to fetch its full inputSchema")
+      boolean("includeSchema", description = "Include full JSON inputSchema (default true when namespace or tool is specified)")
+    }.build()
+
+    val callSchema = ToolSchemaBuilder().apply {
+      string("name", description = "Exact action name discovered via inapp_discover", required = true)
+      anyObject("arguments", description = "JSON arguments object for the target action")
+      if (config.requireInstanceId) {
+        string("instance_id", description = "Optional process instanceId forwarded to mutating actions")
+      }
+    }.build()
+
+    val namespaces = tools.keys.map { namespaceOf(it) }.distinct().sorted().joinToString(", ")
+    return listOf(
+      linkedMapOf(
+        "name" to META_TOOL_DISCOVER,
+        "description" to "Discover available In-App MCP actions and schemas (${tools.size} tools across: $namespaces). Call this before inapp_call.",
+        "inputSchema" to discoverSchema,
+      ),
+      linkedMapOf(
+        "name" to META_TOOL_CALL,
+        "description" to "Invoke any In-App MCP action discovered via inapp_discover.",
+        "inputSchema" to callSchema,
+      ),
+    )
+  }
+
+  internal fun discoverActions(
+    namespace: String? = null,
+    query: String? = null,
+    toolName: String? = null,
+    includeSchema: Boolean? = null,
+  ): Map<String, Any?> {
+    val sorted = tools.values.sortedBy { it.name }
+    val namespaceCounts = LinkedHashMap<String, Int>()
+    sorted.forEach { t ->
+      val ns = namespaceOf(t.name)
+      namespaceCounts[ns] = (namespaceCounts[ns] ?: 0) + 1
+    }
+
+    val exactTool = toolName?.trim()?.takeIf { it.isNotEmpty() }
+    val nsFilter = namespace?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
+    val queryFilter = query?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
+    val emitSchema = includeSchema ?: (exactTool != null || nsFilter != null)
+
+    val matched = sorted.filter { t ->
+      val okExact = exactTool == null || t.name == exactTool
+      val okNs = nsFilter == null || namespaceOf(t.name) == nsFilter
+      val okQuery = queryFilter == null ||
+        t.name.lowercase().contains(queryFilter) ||
+        t.description.lowercase().contains(queryFilter)
+      okExact && okNs && okQuery
+    }
+
+    val items = matched.map { t ->
+      val entry = linkedMapOf<String, Any?>(
+        "name" to t.name,
+        "namespace" to namespaceOf(t.name),
+        "readOnly" to t.readOnly,
+        "description" to t.description,
+      )
+      if (emitSchema) {
+        entry["inputSchema"] = copySchemaForWire(t)
+      }
+      entry
+    }
+
+    return linkedMapOf(
+      "mode" to config.toolExposureMode.name,
+      "totalActions" to sorted.size,
+      "namespaces" to namespaceCounts,
+      "matchedCount" to items.size,
+      "actions" to items,
+    )
+  }
+
+  internal fun describeAction(name: String): Map<String, Any?>? {
+    val tool = tools[name] ?: return null
+    return linkedMapOf(
+      "name" to tool.name,
+      "namespace" to namespaceOf(tool.name),
+      "readOnly" to tool.readOnly,
+      "description" to tool.description,
+      "inputSchema" to copySchemaForWire(tool),
+    )
+  }
+
+  private fun namespaceOf(toolName: String): String {
+    val idx = toolName.indexOf('_')
+    return if (idx > 0) toolName.substring(0, idx).lowercase() else "custom"
   }
 
   @Suppress("UNCHECKED_CAST")
@@ -196,7 +300,35 @@ internal class DefaultInAppMcpServer(
     )
   }
 
+  @Suppress("UNCHECKED_CAST")
   internal fun invokeTool(name: String, arguments: Map<String, Any?>): ToolResult {
+    if (name == META_TOOL_DISCOVER) {
+      val args = ToolArgs(arguments)
+      val payload = discoverActions(
+        namespace = args.string("namespace"),
+        query = args.string("query"),
+        toolName = args.string("tool"),
+        includeSchema = args.boolean("includeSchema"),
+      )
+      return ToolResult.json(payload)
+    }
+
+    if (name == META_TOOL_CALL) {
+      val targetName = arguments["name"]?.toString()?.trim().orEmpty()
+      if (targetName.isEmpty()) {
+        return ToolResult.error("Missing required argument 'name' for $META_TOOL_CALL.")
+      }
+      if (targetName == META_TOOL_CALL || targetName == META_TOOL_DISCOVER) {
+        return ToolResult.error("Recursive meta-tool invocation '$targetName' is not allowed.")
+      }
+      val nested = (arguments["arguments"] as? Map<String, Any?>).orEmpty()
+      val merged = LinkedHashMap<String, Any?>(nested)
+      if (!merged.containsKey("instance_id") && arguments.containsKey("instance_id")) {
+        merged["instance_id"] = arguments["instance_id"]
+      }
+      return invokeTool(targetName, merged)
+    }
+
     val tool = tools[name]
       ?: return ToolResult.error("Unknown tool '$name'.")
 
@@ -235,6 +367,9 @@ internal class DefaultInAppMcpServer(
           "instanceId" to instanceId,
           "pid" to pid,
           "port" to port,
+          "toolExposureMode" to config.toolExposureMode.name,
+          "registeredToolCount" to tools.size,
+          "actionsEndpoint" to "/actions",
           "requireInstanceId" to config.requireInstanceId,
           "activeMockCount" to mockRules.size,
           "registeredEndpointCount" to endpoints.size,
@@ -407,7 +542,31 @@ internal class DefaultInAppMcpServer(
     return -1L
   }
 
+  private fun emitStartupBanner(boundPort: Int) {
+    val message = buildString {
+      append("[InAppMcp] '").append(config.serverName).append("' listening on http://127.0.0.1:").append(boundPort)
+      append(" (mode=").append(config.toolExposureMode.name)
+      append(", pid=").append(pid)
+      append(", instanceId=").append(instanceId)
+      append(") | adb forward tcp:").append(boundPort).append(" tcp:").append(boundPort)
+      append(" | MCP: POST /mcp | CLI: GET /actions")
+    }
+    val customLogger = config.logger
+    if (customLogger != null) {
+      runCatching { customLogger(message) }
+      return
+    }
+    // Emit to Android Logcat automatically when running on Android without pulling in Android SDK at compile time.
+    runCatching {
+      val logClass = Class.forName("android.util.Log")
+      val iMethod = logClass.getMethod("i", String::class.java, String::class.java)
+      iMethod.invoke(null, "InAppMcp", message)
+    }
+  }
+
   companion object {
     private const val MAX_DELAY_MS = 30_000L
+    private const val META_TOOL_DISCOVER = "inapp_discover"
+    private const val META_TOOL_CALL = "inapp_call"
   }
 }

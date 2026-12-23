@@ -56,12 +56,20 @@ interface InAppMcpServer {
   fun registeredEndpoints(): List<EndpointDescriptor>
 }
 
+enum class ToolExposureMode {
+  FULL,
+  COMPACT,
+}
+
 class InAppMcpConfig {
   var serverName: String = "inapp-mcp-debug"
-  var serverVersion: String = "0.1.0"
+  var serverVersion: String = "0.2.0"
   var rejectOriginHeader: Boolean = true
   var requireInstanceId: Boolean = false
   var maxLogEntries: Int = 50
+  var toolExposureMode: ToolExposureMode = ToolExposureMode.FULL
+  var logStartupBanner: Boolean = true
+  var logger: ((String) -> Unit)? = null
   var executionGuard: (() -> String?)? = null
 
   @Suppress("UNUSED_PARAMETER")
@@ -112,6 +120,13 @@ class ToolSchemaBuilder {
     description: String = "",
     required: Boolean = false,
   ) = Unit
+
+  @Suppress("UNUSED_PARAMETER")
+  fun anyObject(
+    name: String,
+    description: String = "",
+    required: Boolean = false,
+  ) = Unit
 }
 
 class ToolArgs(private val raw: Map<String, Any?> = emptyMap()) {
@@ -122,6 +137,7 @@ class ToolArgs(private val raw: Map<String, Any?> = emptyMap()) {
   fun double(name: String): Double? = null
   fun boolean(name: String): Boolean? = null
   fun stringMap(name: String): Map<String, String>? = null
+  fun objectMap(name: String): Map<String, Any?>? = null
   fun rawMap(): Map<String, Any?> = raw
 }
 

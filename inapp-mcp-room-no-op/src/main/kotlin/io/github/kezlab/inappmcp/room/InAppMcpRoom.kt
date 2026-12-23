@@ -1,0 +1,66 @@
+package io.github.kezlab.inappmcp.room
+
+import android.database.sqlite.SQLiteOpenHelper
+import androidx.room.RoomDatabase
+import androidx.sqlite.db.SupportSQLiteOpenHelper
+import io.github.kezlab.inappmcp.InAppMcpServer
+
+/**
+ * Release no-op drop-in replacement for `:inapp-mcp-room`.
+ * Exposes the identical public API with zero SQL inspection or runtime overhead.
+ */
+class McpDatabaseConfig {
+  var allowWrite: Boolean = false
+  var allowDdl: Boolean = false
+  var maxRows: Int = 100
+  var redactedTables: Set<String> = emptySet()
+  var redactedColumns: Set<String> = emptySet()
+}
+
+data class McpTableInfo(
+  val name: String,
+  val type: String,
+  val schema: String? = null,
+)
+
+data class McpQueryResult(
+  val columns: List<String>,
+  val rows: List<Map<String, Any?>>,
+  val truncated: Boolean,
+)
+
+interface McpSqlDatabase {
+  fun listTables(includeSchema: Boolean): List<McpTableInfo>
+  fun query(sql: String, maxRows: Int): McpQueryResult
+  fun execute(sql: String)
+}
+
+@Suppress("UNUSED_PARAMETER")
+fun InAppMcpServer.registerDatabase(
+  name: String,
+  database: McpSqlDatabase,
+  configure: McpDatabaseConfig.() -> Unit = {},
+) = Unit
+
+@Suppress("UNUSED_PARAMETER")
+fun InAppMcpServer.registerRoomDatabase(
+  name: String,
+  database: RoomDatabase,
+  configure: McpDatabaseConfig.() -> Unit = {},
+) = Unit
+
+@Suppress("UNUSED_PARAMETER")
+fun InAppMcpServer.registerSupportSqliteDatabase(
+  name: String,
+  openHelper: SupportSQLiteOpenHelper,
+  onWrite: (() -> Unit)? = null,
+  configure: McpDatabaseConfig.() -> Unit = {},
+) = Unit
+
+@Suppress("UNUSED_PARAMETER")
+fun InAppMcpServer.registerSqliteDatabase(
+  name: String,
+  openHelper: SQLiteOpenHelper,
+  onWrite: (() -> Unit)? = null,
+  configure: McpDatabaseConfig.() -> Unit = {},
+) = Unit

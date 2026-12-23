@@ -20,10 +20,12 @@ needles = [
     b"DefaultInAppMcpServer",
     b"MiniJson",
     b"api_set_mock",
-    b"mcp_get_server_info",
+    b"inapp_discover",
+    b"db_query",
+    b"prefs_set",
 ]
 
-header = f"{'APK':<10} {'Size (MB)':>10} " + " ".join(f"{n.decode():>23}" for n in needles)
+header = f"{'APK':<9} {'Size (MB)':>9} " + " ".join(f"{n.decode():>21}" for n in needles)
 print(header)
 print("-" * len(header))
 
@@ -40,18 +42,22 @@ for label, apk_path in apks.items():
                 for n in needles:
                     counts[n] += data.count(n)
     size_mb = apk_path.stat().st_size / (1024 * 1024)
-    row = f"{label:<10} {size_mb:>10.2f} " + " ".join(f"{counts[n]:>23}" for n in needles)
+    row = f"{label:<9} {size_mb:>9.2f} " + " ".join(f"{counts[n]:>21}" for n in needles)
     print(row)
     if label == "release":
         release_leaks = sum(counts.values())
 
-print("\nCore JAR sizes:")
-for jar in sorted(Path(".").glob("inapp-mcp-*/build/libs/inapp-mcp-*-0.1.0.jar")):
-    print(f"  {jar.name:<38} {jar.stat().st_size / 1024:>7.1f} KB")
+print("\nPublished artifact sizes:")
+artifacts = sorted(
+    list(Path(".").glob("inapp-mcp-*/build/libs/inapp-mcp-*-0.2.0.jar"))
+    + list(Path(".").glob("inapp-mcp-*/build/outputs/aar/inapp-mcp-*-release.aar"))
+)
+for art in artifacts:
+    print(f"  {art.name:<44} {art.stat().st_size / 1024:>7.1f} KB")
 
 if release_leaks > 0:
     print(f"\nFAIL: Found {release_leaks} debug MCP runtime references in release DEX!", file=sys.stderr)
     sys.exit(1)
 
-print("\nPASS: Release DEX contains 0 In-App MCP server/runtime references.")
+print("\nPASS: Release DEX contains 0 In-App MCP server/runtime/room/prefs references.")
 PY

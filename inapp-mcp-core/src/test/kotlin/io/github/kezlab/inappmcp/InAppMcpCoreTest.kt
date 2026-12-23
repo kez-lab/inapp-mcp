@@ -137,6 +137,129 @@ class InAppMcpCoreTest {
     }
   }
 
+  @Test
+  fun `COMPACT mode exposes exactly 2 meta-tools and dispatches discover and call safely`() {
+    val logs = mutableListOf<String>()
+    val server = InAppMcp.start(port = 0) {
+      serverName = "compact-test"
+      toolExposureMode = ToolExposureMode.COMPACT
+      requireInstanceId = true
+      logger = { logs += it }
+      tool(
+        name = "auth_set_user",
+        description = "Set active user id",
+        schema = { string("userId", required = true) },
+      ) { args ->
+        ToolResult.json(mapOf("userId" to args.requireString("userId")))
+      }
+    }
+
+    try {
+      // Startup banner emitted via logger
+      assertEquals(1, logs.size)
+      assertTrue(logs[0].contains("mode=COMPACT"))
+      assertTrue(logs[0].contains("adb forward tcp:${server.port} tcp:${server.port}"))
+
+      // tools/list returns ONLY 2 meta-tools (inapp_discover & inapp_call)
+      val (listCode, listBody) = postMcp(server.port, """{"jsonrpc":"2.0","id":1,"method":"tools/list"}""")
+      assertEquals(200, listCode)
+      val listObj = MiniJson.parseObject(listBody)
+      @Suppress("UNCHECKED_CAST")
+      val tools = ((listObj["result"] as Map<String, Any?>)["tools"] as List<Map<String, Any?>>)
+      assertEquals(listOf("inapp_discover", "inapp_call"), tools.map { it["name"] })
+
+      // inapp_discover filters by namespace and includes inputSchema
+      val (discCode, discBody) = postMcp(
+        server.port,
+        """{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"inapp_discover","arguments":{"namespace":"auth"}}}""",
+      )
+      assertEquals(200, discCode)
+      assertTrue(discBody.contains("auth_set_user"))
+      assertTrue(discBody.contains("userId"))
+
+      // inapp_call enforces requireInstanceId on mutating targets
+      val (_, blockedBody) = postMcp(
+        server.port,
+        """{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"inapp_call","arguments":{"name":"auth_set_user","arguments":{"userId":"u-42"}}}}""",
+      )
+      assertTrue(blockedBody.contains("Instance ID mismatch"))
+
+      // inapp_call succeeds when instance_id is forwarded
+      val (_, okBody) = postMcp(
+        server.port,
+        """{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"inapp_call","arguments":{"name":"auth_set_user","instance_id":"${server.instanceId}","arguments":{"userId":"u-42"}}}}""",
+      )
+      assertFalse(okBody.contains("\"isError\":true"))
+      assertTrue(okBody.contains("u-42"))
+    } finally {
+      server.stop()
+    }
+  }
+
+  @Test
+  fun `HTTP actions endpoints enable zero-context CLI usage with structured JSON responses`() {
+    val server = InAppMcp.start(port = 0) {
+      serverName = "cli-actions-test"
+      toolExposureMode = ToolExposureMode.COMPACT
+      tool(
+        name = "feature_toggle",
+        description = "Toggle feature flag",
+        schema = {
+          string("flag", required = true)
+          boolean("enabled", required = true)
+        },
+      ) { args ->
+        ToolResult.json(mapOf("flag" to args.requireString("flag"), "enabled" to args.boolean("enabled")))
+      }
+    }
+
+    try {
+      // GET /actions?namespace=feature
+      val (listCode, listBody) = httpRequest("GET", "http://127.0.0.1:${server.port}/actions?namespace=feature")
+      assertEquals(200, listCode)
+      val listJson = MiniJson.parseObject(listBody)
+      assertEquals(1L, listJson["matchedCount"])
+      assertTrue(listBody.contains("feature_toggle"))
+
+      // GET /actions/feature_toggle
+      val (descCode, descBody) = httpRequest("GET", "http://127.0.0.1:${server.port}/actions/feature_toggle")
+      assertEquals(200, descCode)
+      assertTrue(descBody.contains("inputSchema"))
+
+      // POST /actions/feature_toggle returns parsed structured JSON in 'result'
+      val (execCode, execBody) = httpRequest(
+        method = "POST",
+        url = "http://127.0.0.1:${server.port}/actions/feature_toggle",
+        body = """{"flag":"checkout_v2","enabled":true}""",
+        headers = mapOf("Content-Type" to "application/json"),
+      )
+      assertEquals(200, execCode)
+      val execJson = MiniJson.parseObject(execBody)
+      assertEquals(true, execJson["ok"])
+      @Suppress("UNCHECKED_CAST")
+      val resultObj = execJson["result"] as Map<String, Any?>
+      assertEquals("checkout_v2", resultObj["flag"])
+      assertEquals(true, resultObj["enabled"])
+
+      // Unknown action returns 404
+      val (missingCode, _) = httpRequest(
+        method = "POST",
+        url = "http://127.0.0.1:${server.port}/actions/does_not_exist",
+        body = "{}",
+      )
+      assertEquals(404, missingCode)
+
+      // Origin header is also rejected on /actions
+      val rawOrigin = rawTcpHttp(
+        port = server.port,
+        request = "GET /actions HTTP/1.1\r\nHost: 127.0.0.1:${server.port}\r\nOrigin: https://evil.example\r\n\r\n",
+      )
+      assertTrue("Expected 403 Forbidden, got: $rawOrigin", rawOrigin.startsWith("HTTP/1.1 403"))
+    } finally {
+      server.stop()
+    }
+  }
+
   private fun postMcp(port: Int, jsonBody: String): Pair<Int, String> =
     httpRequest(
       method = "POST",

@@ -57,12 +57,26 @@ interface InAppMcpServer {
   fun registeredEndpoints(): List<EndpointDescriptor>
 }
 
+enum class ToolExposureMode {
+  /** Expose every registered tool schema directly in MCP `tools/list`. */
+  FULL,
+
+  /**
+   * Expose only 2 meta-tools (`inapp_discover` and `inapp_call`) in MCP `tools/list`.
+   * Keeps idle MCP context fixed at ~250 tokens regardless of how many modules or custom tools are registered.
+   */
+  COMPACT,
+}
+
 class InAppMcpConfig {
   var serverName: String = "inapp-mcp-debug"
-  var serverVersion: String = "0.1.0"
+  var serverVersion: String = "0.2.0"
   var rejectOriginHeader: Boolean = true
   var requireInstanceId: Boolean = false
   var maxLogEntries: Int = 50
+  var toolExposureMode: ToolExposureMode = ToolExposureMode.FULL
+  var logStartupBanner: Boolean = true
+  var logger: ((String) -> Unit)? = null
   var executionGuard: (() -> String?)? = null
 
   internal val initialTools = mutableListOf<RegisteredTool>()
@@ -153,6 +167,19 @@ class ToolSchemaBuilder {
     if (required) this.required += name
   }
 
+  fun anyObject(
+    name: String,
+    description: String = "",
+    required: Boolean = false,
+  ) {
+    val prop = LinkedHashMap<String, Any?>()
+    prop["type"] = "object"
+    prop["additionalProperties"] = true
+    if (description.isNotBlank()) prop["description"] = description
+    properties[name] = prop
+    if (required) this.required += name
+  }
+
   internal fun build(): Map<String, Any?> = linkedMapOf(
     "type" to "object",
     "properties" to LinkedHashMap(properties),
@@ -197,6 +224,15 @@ class ToolArgs(private val raw: Map<String, Any?>) {
     val out = LinkedHashMap<String, String>()
     for ((k, v) in m) {
       if (k != null && v != null) out[k.toString()] = v.toString()
+    }
+    return out
+  }
+
+  fun objectMap(name: String): Map<String, Any?>? {
+    val m = raw[name] as? Map<*, *> ?: return null
+    val out = LinkedHashMap<String, Any?>()
+    for ((k, v) in m) {
+      if (k != null) out[k.toString()] = v
     }
     return out
   }

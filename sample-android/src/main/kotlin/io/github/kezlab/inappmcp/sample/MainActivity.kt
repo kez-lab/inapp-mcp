@@ -36,8 +36,9 @@ class MainActivity : ComponentActivity() {
     setContent {
       MaterialTheme {
         val role by app.currentRole.collectAsState()
+        val orderCount by app.localOrderCount.collectAsState()
         val scope = rememberCoroutineScope()
-        var responseText by remember { mutableStateOf("Tap a button after setting a mock via MCP.") }
+        var responseText by remember { mutableStateOf("Tap a button after setting a mock via MCP or /actions.") }
 
         Scaffold { padding ->
           Column(
@@ -57,8 +58,9 @@ class MainActivity : ComponentActivity() {
                 verticalArrangement = Arrangement.spacedBy(6.dp),
               ) {
                 Text("MCP Enabled: ${app.mcpServer.isEnabled}")
-                Text("Endpoint: http://127.0.0.1:${app.mcpServer.port}/mcp")
-                Text("Auth Role: $role")
+                Text("MCP: http://127.0.0.1:${app.mcpServer.port}/mcp (COMPACT)")
+                Text("CLI: http://127.0.0.1:${app.mcpServer.port}/actions")
+                Text("Auth Role: $role | Local DB Orders: $orderCount")
               }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
