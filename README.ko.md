@@ -55,12 +55,37 @@
 | `inapp-mcp-ktor` | `inapp-mcp-ktor-no-op` | `10.1 KB` | Ktor Client 3.x용 `McpKtorPlugin` 및 `HttpClientConfig.installInAppMcp(mcp)` |
 | `inapp-mcp-room` | `inapp-mcp-room-no-op` | `31.5 KB` | `registerRoomDatabase`, `registerSupportSqliteDatabase`, `registerSqliteDatabase` (`db_*` 툴) |
 | `inapp-mcp-prefs` | `inapp-mcp-prefs-no-op` | `21.2 KB` | `registerSharedPreferences` (`prefs_*` 툴, 민감 키 자동 마스킹) |
+| `inapp-mcp-gradle-plugin` | *(`*-no-op` 자동 주입)* | `Gradle Plugin` | `io.github.kez-lab.inapp-mcp` — 모든 Android `buildType`에 실구현 / `*-no-op` 자동 연결 |
 
 ## 빠른 시작
 
 [Maven Central](https://central.sonatype.com/search?q=g%3Aio.github.kez-lab+inapp-mcp) (`mavenCentral()`)에 정식 배포되어 있습니다.
 
-### 1. 의존성 추가 (`debug` + `release` no-op)
+### 1. 의존성 추가
+
+#### 방법 A: Gradle Plugin 사용 (권장 — `*-no-op` 수동 짝 맞추기 불필요)
+
+`debug`(또는 지정한 `enabledBuildTypes`)에는 실구현을, `release` 및 모든 커스텀 `buildType`(`staging`, `qa`, `benchmark` 등)에는 `*-no-op`을 자동 주입합니다. 실수로 `release`를 활성화하려 하면 기본 안전장치가 빌드를 즉시 차단합니다.
+
+```kotlin
+// settings.gradle.kts의 pluginManagement { repositories { mavenCentral() } } 필요
+plugins {
+  id("com.android.application")
+  id("io.github.kez-lab.inapp-mcp") version "<version>"
+}
+
+inAppMcp {
+  // 선택: 기본값은 setOf("debug"), 나머지 모든 buildType은 자동으로 *-no-op 주입
+  // enableForBuildTypes("debug", "qa")
+
+  retrofit() // 또는 okhttp()
+  ktor()
+  room()
+  prefs()
+}
+```
+
+#### 방법 B: 수동 의존성 추가 (`debug` + `release` no-op)
 
 ```kotlin
 dependencies {
