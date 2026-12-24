@@ -3,6 +3,11 @@
 </p>
 
 <p align="center">
+  <a href="https://central.sonatype.com/artifact/io.github.kez-lab/inapp-mcp-core"><img src="https://img.shields.io/maven-central/v/io.github.kez-lab/inapp-mcp-core?label=Maven%20Central" alt="Maven Central"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache%202.0-blue.svg" alt="Apache 2.0"></a>
+</p>
+
+<p align="center">
   <a href="README.md">English</a> &nbsp;·&nbsp; <strong>한국어</strong>
   &nbsp; / &nbsp; <a href="#모듈-구성">모듈 구성</a> &nbsp;·&nbsp; <a href="#컨텍스트-절약-compact-mcp-vs-zero-context-cli">컨텍스트 절약</a> &nbsp;·&nbsp; <a href="#빠른-시작">빠른 시작</a> &nbsp;·&nbsp; <a href="#기본-제공-툴">기본 툴</a> &nbsp;·&nbsp; <a href="#보안과-안전장치">안전장치</a> &nbsp;·&nbsp; <a href="#검증하기">검증하기</a>
 </p>
@@ -53,7 +58,7 @@
 
 ## 빠른 시작
 
-> 아직 Maven Central에는 배포 전입니다. 저장소 루트에서 `./gradlew publishToMavenLocal` 실행 후 `mavenLocal()`로 바로 시험해볼 수 있습니다.
+[Maven Central](https://central.sonatype.com/search?q=g%3Aio.github.kez-lab+inapp-mcp) (`mavenCentral()`)에 정식 배포되어 있습니다.
 
 ### 1. 의존성 추가 (`debug` + `release` no-op)
 

@@ -25,4 +25,4 @@ jobs:
         run: ./scripts/verify-release-dex.sh
 
       - name: Verify Maven local publication
-        run: ./gradlew publishToMavenLocal
+        run: ./gradlew publishToMavenLocal -PsignAllPublications=false

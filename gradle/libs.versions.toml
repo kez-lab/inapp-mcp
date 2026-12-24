@@ -11,6 +11,7 @@ androidxActivity = "1.13.0"
 androidxComposeBom = "2026.03.01"
 androidxRoom = "2.7.1"
 androidxSqlite = "2.5.0"
+vanniktechMaven = "0.37.0"
 
 [libraries]
 okhttp = { module = "com.squareup.okhttp3:okhttp", version.ref = "okhttp" }
@@ -35,3 +36,4 @@ android-application = { id = "com.android.application", version.ref = "agp" }
 android-library = { id = "com.android.library", version.ref = "agp" }
 kotlin-jvm = { id = "org.jetbrains.kotlin.jvm", version.ref = "kotlin" }
 compose-compiler = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
+vanniktech-maven = { id = "com.vanniktech.maven.publish", version.ref = "vanniktechMaven" }

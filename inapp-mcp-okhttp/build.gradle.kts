@@ -3,13 +3,12 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 plugins {
   alias(libs.plugins.kotlin.jvm)
   `java-library`
-  `maven-publish`
+  alias(libs.plugins.vanniktech.maven)
 }
 
 java {
   sourceCompatibility = JavaVersion.VERSION_11
   targetCompatibility = JavaVersion.VERSION_11
-  withSourcesJar()
 }
 
 kotlin {
@@ -23,13 +22,4 @@ dependencies {
   api(libs.okhttp)
   testImplementation(libs.junit)
   testImplementation(libs.okhttp.mockwebserver)
-}
-
-publishing {
-  publications {
-    create<MavenPublication>("maven") {
-      from(components["java"])
-      artifactId = "inapp-mcp-okhttp"
-    }
-  }
 }

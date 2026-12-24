@@ -3,6 +3,11 @@
 </p>
 
 <p align="center">
+  <a href="https://central.sonatype.com/artifact/io.github.kez-lab/inapp-mcp-core"><img src="https://img.shields.io/maven-central/v/io.github.kez-lab/inapp-mcp-core?label=Maven%20Central" alt="Maven Central"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache%202.0-blue.svg" alt="Apache 2.0"></a>
+</p>
+
+<p align="center">
   <strong>English</strong> &nbsp;·&nbsp; <a href="README.ko.md">한국어</a>
   &nbsp; / &nbsp; <a href="#modules">Modules</a> &nbsp;·&nbsp; <a href="#context-efficiency-compact-mcp-vs-zero-context-cli">Context efficiency</a> &nbsp;·&nbsp; <a href="#quick-start">Quick start</a> &nbsp;·&nbsp; <a href="#built-in-tools">Built-in tools</a> &nbsp;·&nbsp; <a href="#security--guardrails">Security</a> &nbsp;·&nbsp; <a href="#verification">Verification</a>
 </p>
@@ -53,7 +58,7 @@ Exposing 20+ tools in MCP `tools/list` consumes ~2,500–4,000 tokens on every t
 
 ## Quick start
 
-> Not yet published to Maven Central. Run `./gradlew publishToMavenLocal` to consume locally with `mavenLocal()`.
+Published on [Maven Central](https://central.sonatype.com/search?q=g%3Aio.github.kez-lab+inapp-mcp) (`mavenCentral()`).
 
 ### 1. Add dependencies (`debug` + `release` no-op)
 

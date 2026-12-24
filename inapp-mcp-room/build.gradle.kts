@@ -1,6 +1,6 @@
 plugins {
   alias(libs.plugins.android.library)
-  `maven-publish`
+  alias(libs.plugins.vanniktech.maven)
 }
 
 android {
@@ -15,12 +15,6 @@ android {
     sourceCompatibility = JavaVersion.VERSION_11
     targetCompatibility = JavaVersion.VERSION_11
   }
-
-  publishing {
-    singleVariant("release") {
-      withSourcesJar()
-    }
-  }
 }
 
 dependencies {
@@ -28,15 +22,4 @@ dependencies {
   compileOnly(libs.androidx.room.runtime)
   compileOnly(libs.androidx.sqlite)
   testImplementation(libs.junit)
-}
-
-afterEvaluate {
-  publishing {
-    publications {
-      create<MavenPublication>("release") {
-        from(components["release"])
-        artifactId = "inapp-mcp-room"
-      }
-    }
-  }
 }
