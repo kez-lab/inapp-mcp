@@ -21,6 +21,7 @@ val moduleDescriptions = mapOf(
   "inapp-mcp-room-no-op" to "Release no-op stub for inapp-mcp-room",
   "inapp-mcp-prefs" to "Android SharedPreferences guarded inspection adapter for inapp-mcp",
   "inapp-mcp-prefs-no-op" to "Release no-op stub for inapp-mcp-prefs",
+  "inapp-mcp-gradle-plugin" to "Gradle plugin that automatically wires inapp-mcp debug and release no-op dependencies across all Android buildTypes",
 )
 
 subprojects {

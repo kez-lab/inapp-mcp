@@ -55,12 +55,37 @@ Exposing 20+ tools in MCP `tools/list` consumes ~2,500–4,000 tokens on every t
 | `inapp-mcp-ktor` | `inapp-mcp-ktor-no-op` | `10.1 KB` | `McpKtorPlugin` & `HttpClientConfig.installInAppMcp(mcp)` for Ktor Client 3.x |
 | `inapp-mcp-room` | `inapp-mcp-room-no-op` | `31.5 KB` | `registerRoomDatabase`, `registerSupportSqliteDatabase`, `registerSqliteDatabase` (`db_*` tools) |
 | `inapp-mcp-prefs` | `inapp-mcp-prefs-no-op` | `21.2 KB` | `registerSharedPreferences` (`prefs_*` tools with automatic sensitive-key redaction) |
+| `inapp-mcp-gradle-plugin` | *(auto-wires `*-no-op`)* | `Gradle Plugin` | Plugin `io.github.kez-lab.inapp-mcp` — auto-wires real vs `*-no-op` across all Android buildTypes |
 
 ## Quick start
 
 Published on [Maven Central](https://central.sonatype.com/search?q=g%3Aio.github.kez-lab+inapp-mcp) (`mavenCentral()`).
 
-### 1. Add dependencies (`debug` + `release` no-op)
+### 1. Add dependencies
+
+#### Option A: Gradle Plugin (recommended — zero manual `*-no-op` pairing)
+
+Automatically wires real artifacts into `debug` (or your `enabledBuildTypes`) and `*-no-op` stubs into `release` and every custom buildType (`staging`, `qa`, `benchmark`, etc.), while refusing to enable `release` by default:
+
+```kotlin
+// settings.gradle.kts: ensure pluginManagement { repositories { mavenCentral() } }
+plugins {
+  id("com.android.application")
+  id("io.github.kez-lab.inapp-mcp") version "<version>"
+}
+
+inAppMcp {
+  // Optional: defaults to setOf("debug"); all other buildTypes automatically get *-no-op
+  // enableForBuildTypes("debug", "qa")
+
+  retrofit() // or okhttp()
+  ktor()
+  room()
+  prefs()
+}
+```
+
+#### Option B: Manual (`debug` + `release` no-op)
 
 ```kotlin
 dependencies {
