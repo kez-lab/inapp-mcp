@@ -50,9 +50,39 @@ curl -sf -X POST http://127.0.0.1:8787/actions/api_get_logs \
   -H 'Content-Type: application/json' \
   -d '{"limit":10}' | jq '.result[] | {method, path, statusCode, mocked, durationMs}'
 
-# Clear all active mocks
+# Clear all active mocks (also cancels matching held responses and returns counts)
 curl -sf -X POST http://127.0.0.1:8787/actions/api_clear_mocks -d '{}' | jq .
 ```
+
+### Hold & Release Mock Responses (`api_*`)
+
+Hold a matched mock response until explicitly released, so another request can observe a session expiry first:
+
+```bash
+# 1. Capture A as a one-shot held response (times defaults to 1, timeoutMs to 30000; 1..60000)
+curl -sf -X POST http://127.0.0.1:8787/actions/api_set_mock \
+  -H 'Content-Type: application/json' \
+  -d '{"method":"GET","path":"/api/v1/orders","statusCode":200,"body":"{\"id\":\"OLD-42\"}","hold":true,"times":1,"timeoutMs":30000}' | jq .
+
+# 2. Start request A in the app, then poll until the hold appears (path is masked)
+curl -sf -X POST http://127.0.0.1:8787/actions/api_list_held -d '{}' | jq '.result'
+
+# 3. Only after A is captured, register B on the same path (e.g. one-shot 401)
+curl -sf -X POST http://127.0.0.1:8787/actions/api_set_mock \
+  -H 'Content-Type: application/json' \
+  -d '{"method":"GET","path":"/api/v1/orders","statusCode":401,"times":1}' | jq .
+
+# 4. Release A (omitted fields keep captured values; validation errors keep it held)
+curl -sf -X POST http://127.0.0.1:8787/actions/api_release_held \
+  -H 'Content-Type: application/json' \
+  -d '{"holdId":"<holdId>","statusCode":200,"body":"{\"id\":\"OLD-42\"}"}' | jq .
+```
+
+- `delayMs > 0` cannot be combined with `hold=true`.
+- One concurrent hold per server. A second hold fails explicitly without consuming its rule.
+- Keep client per-host concurrency above 1 (OkHttp default is 5) and check call timeouts so request B can start while A is held; `timeoutMs` is an upper bound.
+- Timeout, clear, server stop, or client cancellation ends the hold with an error and never delivers the mock response or hits the real server.
+- Always clean up with `api_clear_mocks`; it cancels held entries and reports `clearedRules` / `cancelledHolds`.
 
 ### Room / SQLite Inspection & Seeding (`db_*`)
 

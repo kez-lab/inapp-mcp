@@ -1,7 +1,12 @@
 package io.github.kezlab.inappmcp.ktor
 
+import io.github.kezlab.inappmcp.ApiMockRule
+import io.github.kezlab.inappmcp.HeldMockHandle
+import io.github.kezlab.inappmcp.HoldOutcome
 import io.github.kezlab.inappmcp.InAppMcp
 import io.github.kezlab.inappmcp.InAppMcpServer
+import io.github.kezlab.inappmcp.MockDispatch
+import io.github.kezlab.inappmcp.MockHoldSupport
 import io.github.kezlab.inappmcp.NetworkLogEntry
 import io.ktor.client.HttpClientConfig
 import io.ktor.client.call.HttpClientCall
@@ -19,8 +24,15 @@ import io.ktor.http.headersOf
 import io.ktor.util.date.GMTDate
 import io.ktor.utils.io.ByteReadChannel
 import io.ktor.utils.io.InternalAPI
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
+import java.io.IOException
 import java.nio.charset.StandardCharsets
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.coroutines.resume
 
 class McpKtorConfig {
   var server: InAppMcpServer? = null
@@ -46,23 +58,22 @@ val McpKtorPlugin = createClientPlugin("InAppMcp", ::McpKtorConfig) {
     val path = request.url.encodedPath
     val startNs = System.nanoTime()
 
-    val matched = mcpServer.matchMockRule(method = method, path = path)
-    if (matched != null) {
-      if (matched.delayMs > 0L) {
-        delay(matched.delayMs)
+    val buildMockCall: suspend (ApiMockRule) -> HttpClientCall = { rule ->
+      if (rule.delayMs > 0L) {
+        delay(rule.delayMs)
       }
       val requestData = request.build()
       val responseHeaders = Headers.build {
-        append(HttpHeaders.ContentType, matched.contentType)
+        append(HttpHeaders.ContentType, rule.contentType)
         append(InAppMcp.HEADER_MOCKED, "true")
-        matched.headers.forEach { (k, v) -> append(k, v) }
+        rule.headers.forEach { (k, v) -> append(k, v) }
       }
       val responseData = HttpResponseData(
-        statusCode = HttpStatusCode.fromValue(matched.statusCode),
+        statusCode = HttpStatusCode.fromValue(rule.statusCode),
         requestTime = GMTDate(),
         headers = responseHeaders,
         version = HttpProtocolVersion.HTTP_1_1,
-        body = ByteReadChannel(matched.body.toByteArray(StandardCharsets.UTF_8)),
+        body = ByteReadChannel(rule.body.toByteArray(StandardCharsets.UTF_8)),
         callContext = requestData.executionContext,
       )
       val syntheticCall = HttpClientCall(client, requestData, responseData)
@@ -72,13 +83,38 @@ val McpKtorPlugin = createClientPlugin("InAppMcp", ::McpKtorConfig) {
           method = method,
           url = url,
           path = path,
-          statusCode = matched.statusCode,
+          statusCode = rule.statusCode,
           durationMs = elapsedMs,
           mocked = true,
-          responsePreview = matched.body.take(maxPreview),
+          responsePreview = rule.body.take(maxPreview),
         ),
       )
-      return@on syntheticCall
+      syntheticCall
+    }
+
+    val dispatch = when (mcpServer) {
+      is MockHoldSupport -> mcpServer.dispatchMockRule(method = method, path = path)
+      else -> mcpServer.matchMockRule(method = method, path = path)
+        ?.let { MockDispatch.Immediate(it) }
+        ?: MockDispatch.NoMatch
+    }
+
+    when (dispatch) {
+      MockDispatch.NoMatch -> Unit
+      is MockDispatch.Rejected -> throw IOException("InAppMcp mock rejected: ${dispatch.reason}")
+      is MockDispatch.Immediate -> return@on buildMockCall(dispatch.rule)
+      is MockDispatch.Held -> {
+        val outcome = awaitHeld(dispatch.handle)
+        return@on when (outcome) {
+          is HoldOutcome.Released -> buildMockCall(outcome.rule)
+          is HoldOutcome.TimedOut -> throw IOException(
+            "InAppMcp hold '${outcome.holdId}' timed out after ${outcome.timeoutMs} ms",
+          )
+          is HoldOutcome.Cancelled -> throw IOException(
+            "InAppMcp hold '${outcome.holdId}' was cancelled (${outcome.reason})",
+          )
+        }
+      }
     }
 
     val call = proceed(request)
@@ -101,6 +137,43 @@ val McpKtorPlugin = createClientPlugin("InAppMcp", ::McpKtorConfig) {
     saved
   }
 }
+
+private suspend fun awaitHeld(handle: HeldMockHandle): HoldOutcome =
+  suspendCancellableCoroutine { continuation ->
+    val completed = AtomicBoolean(false)
+    var timeoutJob: Job? = null
+    val stopObserving = handle.observe { outcome ->
+      if (completed.compareAndSet(false, true)) {
+        timeoutJob?.cancel()
+        if (continuation.isActive) {
+          runCatching { continuation.resume(outcome) }
+        }
+      }
+    }
+    if (!completed.get()) {
+      val job = CoroutineScope(continuation.context).launch {
+        while (true) {
+          val remaining = handle.remainingMillis()
+          if (remaining <= 0L) {
+            handle.expireIfDue()
+            break
+          }
+          delay(remaining)
+        }
+      }
+      timeoutJob = job
+      if (completed.get()) {
+        job.cancel()
+      }
+    }
+    continuation.invokeOnCancellation {
+      timeoutJob?.cancel()
+      stopObserving()
+      if (completed.compareAndSet(false, true)) {
+        handle.cancel()
+      }
+    }
+  }
 
 fun HttpClientConfig<*>.installInAppMcp(
   server: InAppMcpServer,

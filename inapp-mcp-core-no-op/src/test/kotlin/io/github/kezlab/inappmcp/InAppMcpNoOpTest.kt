@@ -20,6 +20,8 @@ class InAppMcpNoOpTest {
     server.putMockRule(ApiMockRule("/orders", 500))
     assertTrue(server.activeMockRules().isEmpty())
     assertNull(server.matchMockRule("GET", "/orders"))
+    assertTrue(server is MockHoldSupport)
+    assertEquals(MockDispatch.NoMatch, (server as MockHoldSupport).dispatchMockRule("GET", "/orders"))
     server.stop()
   }
 }
