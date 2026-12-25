@@ -108,11 +108,19 @@ class InAppMcpDataStoreTest {
       assertEquals(200, retypeCode)
       assertEquals("unlimited", dataStore.data.first()[stringPreferencesKey("retry_limit")])
 
-      // byteArray is read back as Base64
+      // byteArray is read back as Base64 and accepts multiline Base64 input
       val (getAfterCode, getAfterBody) = postAction(server.port, "datastore_get_all", """{"keyContains":"raw_flags"}""")
       assertEquals(200, getAfterCode)
       assertTrue(getAfterBody.contains("SGVsbG8="))
       assertTrue(getAfterBody.contains("byteArray"))
+
+      val (multilineB64Code, _) = postAction(
+        server.port,
+        "datastore_set",
+        """{"key":"raw_flags","value":"SGVs\r\nbG8=","type":"byteArray"}""",
+      )
+      assertEquals(200, multilineB64Code)
+      assertArrayEquals("Hello".toByteArray(StandardCharsets.UTF_8), dataStore.data.first()[byteArrayPreferencesKey("raw_flags")])
 
       // datastore_remove deletes a single key regardless of type
       val (rmCode, _) = postAction(server.port, "datastore_remove", """{"key":"last_sync_ms"}""")
@@ -216,6 +224,7 @@ class InAppMcpDataStoreTest {
     val server = InAppMcp.start(port = 0) {
       logStartupBanner = false
     }
+    val observedUpdates = mutableListOf<Triple<String, String?, String>>()
     server.registerTypedDataStore(
       name = "proto_ro",
       dataStore = typedStore,
@@ -224,6 +233,10 @@ class InAppMcpDataStoreTest {
           "theme" to s.theme,
           "refreshCount" to s.refreshCount,
           "credentials" to mapOf("access_token" to s.nestedToken, "scope" to "read"),
+          "envEndpoints" to mapOf(SampleEnv.PROD to "https://api.example.com", SampleEnv.ACCESS_TOKEN to "enum-key-secret"),
+          "idLabels" to mapOf(1 to "primary"),
+          "accountSet" to setOf(mapOf("user" to "alice", "access_token" to "set-nested-secret")),
+          "accountArray" to arrayOf(mapOf("user" to "bob", "api_key" to "array-nested-secret")),
         )
       },
     )
@@ -236,10 +249,12 @@ class InAppMcpDataStoreTest {
           "refreshCount" to s.refreshCount,
         )
       },
-      update = { current, key, value, _ ->
+      update = { current, key, value, type ->
+        observedUpdates += Triple(key, value, type)
         when (key) {
           "theme" -> current.copy(theme = value ?: "system")
           "refreshCount" -> current.copy(refreshCount = value?.toInt() ?: 0)
+          "tags", "rawBytes" -> current
           else -> throw IllegalArgumentException("Unknown field '$key'")
         }
       },
@@ -250,21 +265,48 @@ class InAppMcpDataStoreTest {
     }
 
     try {
-      // Nested map secrets are redacted automatically
+      // Nested map secrets (including Set<Map>, Array<Map>, and non-String enum/int keys) are redacted & preserved
       val (getCode, getBody) = postAction(server.port, "datastore_get_all", """{"name":"proto_ro"}""")
       assertEquals(200, getCode)
       assertTrue(getBody.contains("light"))
       assertTrue(getBody.contains("***REDACTED***"))
+      assertTrue(getBody.contains("https://api.example.com"))
+      assertTrue(getBody.contains("primary"))
       assertFalse(getBody.contains("super-nested-secret"))
+      assertFalse(getBody.contains("enum-key-secret"))
+      assertFalse(getBody.contains("set-nested-secret"))
+      assertFalse(getBody.contains("array-nested-secret"))
 
       // Read-only typed store rejects writes
       val (roCode, _) = postAction(server.port, "datastore_set", """{"name":"proto_ro","key":"theme","value":"dark"}""")
       assertEquals(400, roCode)
 
-      // Writable typed store applies update, remove, and clear
+      // Writable typed store applies update, remove, clear, and delivers canonical camelCase type names
       val (setCode, _) = postAction(server.port, "datastore_set", """{"name":"proto_rw","key":"theme","value":"dark"}""")
       assertEquals(200, setCode)
       assertEquals("dark", typedStore.data.first().theme)
+
+      assertEquals(
+        200,
+        postAction(server.port, "datastore_set", """{"name":"proto_rw","key":"tags","value":"[\"b\",\"a\"]","type":"stringSet"}""").first,
+      )
+      assertEquals(
+        200,
+        postAction(server.port, "datastore_set", """{"name":"proto_rw","key":"tags","value":["b","a"],"type":"stringSet"}""").first,
+      )
+      assertEquals(
+        200,
+        postAction(server.port, "datastore_set", """{"name":"proto_rw","key":"rawBytes","value":"SGVsbG8=","type":"byteArray"}""").first,
+      )
+      assertEquals(
+        listOf(
+          Triple("theme", "dark", "string"),
+          Triple("tags", """["b","a"]""", "stringSet"),
+          Triple("tags", """["b","a"]""", "stringSet"),
+          Triple("rawBytes", "SGVsbG8=", "byteArray"),
+        ),
+        observedUpdates,
+      )
 
       val (rmCode, _) = postAction(server.port, "datastore_remove", """{"name":"proto_rw","key":"theme"}""")
       assertEquals(200, rmCode)
@@ -320,6 +362,11 @@ class InAppMcpDataStoreTest {
     val resp = stream?.bufferedReader(StandardCharsets.UTF_8)?.use { it.readText() } ?: ""
     conn.disconnect()
     return code to resp
+  }
+
+  private enum class SampleEnv {
+    PROD,
+    ACCESS_TOKEN,
   }
 
   private data class FakeSettings(

@@ -56,7 +56,7 @@
 | `inapp-mcp-ktor` | `inapp-mcp-ktor-no-op` | `10.1 KB` | Ktor Client 3.x용 `McpKtorPlugin` 및 `HttpClientConfig.installInAppMcp(mcp)` |
 | `inapp-mcp-room` | `inapp-mcp-room-no-op` | `31.5 KB` | `registerRoomDatabase`, `registerSupportSqliteDatabase`, `registerSqliteDatabase` (`db_*` 툴) |
 | `inapp-mcp-prefs` | `inapp-mcp-prefs-no-op` | `21.2 KB` | `registerSharedPreferences` (`prefs_*` 툴, 민감 키 자동 마스킹) |
-| `inapp-mcp-datastore` | `inapp-mcp-datastore-no-op` | `65.9 KB` | `registerPreferencesDataStore` · `registerTypedDataStore` (`datastore_*` 툴, 민감 키 마스킹·`Flow` 즉시 반영) |
+| `inapp-mcp-datastore` | `inapp-mcp-datastore-no-op` | `68.0 KB` | `registerPreferencesDataStore` · `registerTypedDataStore` (`datastore_*` 툴, 민감 키 마스킹·`Flow` 즉시 반영, DataStore 1.1+) |
 | `inapp-mcp-gradle-plugin` | *(`*-no-op` 자동 주입)* | `Gradle Plugin` | `io.github.kez-lab.inapp-mcp` — 모든 Android `buildType`에 실구현 / `*-no-op` 자동 연결 |
 
 ## 빠른 시작
