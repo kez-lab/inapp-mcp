@@ -185,7 +185,7 @@ data class EndpointDescriptor(
   val returnType: String = "",
 )
 
-private object NoOpInAppMcpServer : InAppMcpServer {
+private object NoOpInAppMcpServer : InAppMcpServer, MockHoldSupport {
   override val isEnabled: Boolean = false
   override val isRunning: Boolean = false
   override val port: Int = -1
@@ -210,4 +210,5 @@ private object NoOpInAppMcpServer : InAppMcpServer {
   override fun clearNetworkLogs() = Unit
   override fun registerEndpoints(endpoints: List<EndpointDescriptor>) = Unit
   override fun registeredEndpoints(): List<EndpointDescriptor> = emptyList()
+  override fun dispatchMockRule(method: String, path: String): MockDispatch = MockDispatch.NoMatch
 }

@@ -28,9 +28,9 @@
 - **MCP 컨텍스트 폭탄 해결**: 툴이 20개 이상 늘어나도 상시 컨텍스트를 ~250토큰으로 고정하는 **`ToolExposureMode.COMPACT` (2-tool 모드)**와, MCP 상시 등록 없이 `curl` + `jq`로 호출하는 **Zero-Context CLI (`/actions` + [`docs/SKILL.md`](docs/SKILL.md))**를 동시에 지원합니다.
 - **Chucker식 `*-no-op` 치환**: `debugImplementation`과 `releaseImplementation`만 선언하면 `src/debug` / `src/release` 분기 보일러플레이트 없이 `src/main` 코드를 그대로 씁니다.
 - **네트워크 + 로컬 저장소 어댑터**:
-  - **OkHttp**: `addInAppMcp(mcp)` 한 줄로 런타임 상태 코드, 응답 본문, 헤더, 지연(`delayMs`), 1회성 장애(`times`) 모킹과 로그 기록.
-  - **Retrofit**: `retrofit.createWithInAppMcp<MyApi>(mcp)`가 `@GET`/`@POST`/`@Path`/`@Query`/`@Body`를 스캔해 `api_list_endpoints`로 자동 공개.
-  - **Ktor Client**: `HttpClient { installInAppMcp(mcp) }`가 `Send` 훅에서 논블로킹 코루틴 `delay(...)`와 합성 응답을 반환.
+  - **OkHttp**: `addInAppMcp(mcp)` 한 줄로 런타임 상태 코드, 응답 본문, 헤더, 지연(`delayMs`), 1회성 장애(`times`) 모킹, hold/release 응답 전달 제어, 로그 기록. 대기 중 `Call.cancel()`·스레드 인터럽트·기한을 감지합니다.
+  - **Retrofit**: `retrofit.createWithInAppMcp<MyApi>(mcp)`가 `@GET`/`@POST`/`@Path`/`@Query`/`@Body`를 스캔해 `api_list_endpoints`로 자동 공개하고 OkHttp 어댑터를 통해 held 응답과 호출 취소를 지원.
+  - **Ktor Client**: `HttpClient { installInAppMcp(mcp) }`가 `Send` 훅에서 논블로킹 코루틴 `delay(...)`와 합성 응답을 반환하며, 코루틴 중단 기반 hold/release 중 취소 시 대기 등록을 제거.
   - **Room / SQLite**: `registerRoomDatabase` / `registerSqliteDatabase`로 테이블 스키마 조회(`db_list_tables`), 안전한 읽기 쿼리(`db_query`), 옵트인 쓰기(`db_execute` + Room `InvalidationTracker` 자동 갱신) 제공.
   - **SharedPreferences**: `registerSharedPreferences`로 플래그 조회·수정 시 `*token*`, `*secret*`, `*password*`, `*auth*`, `*cookie*`, `*session*` 키 값을 자동 마스킹.
 - **재설치 생존 + Logcat 안내 배너**: 앱을 재빌드해도 Stateless로 즉시 재연결되며, 시작 시 Logcat(`I/InAppMcp`)에 바인딩 포트, `instanceId`, 바로 복사할 `adb forward` 명령을 1줄로 출력합니다.
@@ -158,13 +158,43 @@ codex mcp add myapp --url http://127.0.0.1:8787/mcp
 agy mcp add myapp http://127.0.0.1:8787/mcp
 ```
 
+## Held 응답 (Hold & Release)
+
+디버그 에이전트가 매칭된 **모의 응답**을 보류하고, 독립적인 다른 요청이 세션 만료(예: 401 → 로그아웃)를 확인한 뒤 첫 응답을 원하는 순서로 전달할 수 있습니다. OkHttp, Retrofit(OkHttp 경유), Ktor Client 3.x에서 동작합니다. 실서버 응답 가로채기, 원본 요청 재전송, 임의의 성공 응답 생성은 하지 않습니다.
+
+```sh
+# 1. A 포착: 해제할 때까지 GET /api/v1/orders 모의 응답 보류 (times 기본 1, timeoutMs 기본 30000)
+curl -sf -X POST http://127.0.0.1:8787/actions/api_set_mock -H 'Content-Type: application/json' \
+  -d '{"method":"GET","path":"/api/v1/orders","statusCode":200,"body":"{\"id\":\"OLD-42\"}","hold":true,"times":1,"timeoutMs":30000}'
+
+# 2. 앱에서 요청 A 시작 후 holdId 조회 (path는 마스킹, 본문·헤더·전체 URL은 제외)
+curl -sf -X POST http://127.0.0.1:8787/actions/api_list_held -d '{}'
+
+# 3. A 포착 후에만 같은 경로에 B 등록 (규칙만 교체, A의 보류 복사본은 유지)
+curl -sf -X POST http://127.0.0.1:8787/actions/api_set_mock -H 'Content-Type: application/json' \
+  -d '{"method":"GET","path":"/api/v1/orders","statusCode":401,"times":1}'
+
+# 4. A 해제 (생략한 필드는 포착 시점 값 유지)
+curl -sf -X POST http://127.0.0.1:8787/actions/api_release_held -H 'Content-Type: application/json' \
+  -d '{"holdId":"<A holdId>","statusCode":200,"body":"{\"id\":\"OLD-42\"}"}'
+```
+
+동작 규칙:
+
+- `hold` 기본값은 `false`. `hold=true`면 `times` 기본값은 `1`, `timeoutMs` 기본값은 `30000`(허용 `1..60000`)입니다. 양수 `delayMs`는 `hold=true`와 함께 쓸 수 없습니다.
+- 서버당 동시 보류는 1건입니다. 두 번째 보류는 규칙을 소비하지 않고 명시적으로 실패하며, 다른 일반 요청과 모킹은 계속 진행됩니다. A가 대기하는 동안 B가 시작될 수 있도록 클라이언트의 호스트별 동시성(OkHttp 기본 5)과 호출 타임아웃을 확인하세요. `timeoutMs`는 상한이며 진행 보장이 아닙니다.
+- 정상 `api_release_held`만 모의 응답을 전달합니다. 시간 초과는 타임아웃 오류, 경로 정리·서버 종료·클라이언트 취소/인터럽트는 응답 없이 취소로 끝납니다.
+- `api_list_held`는 `holdId`, `method`, 마스킹한 `path`, `elapsedMs`, `remainingMs`만 반환합니다. `api_release_held` 입력 검증 오류는 대기를 유지하며, 중복·만료·취소·미존재 ID는 명시적 오류를 반환합니다.
+- `api_clear_mocks`는 기존 경로 선택 의미를 유지하면서 소진된 1회성 규칙의 대기 건까지 취소하고 `clearedRules` / `cancelledHolds`를 반환합니다.
+- `FULL`, `COMPACT`(`inapp_discover` / `inapp_call`), `/actions`는 동일한 권한 검사(`instanceId`, `executionGuard`)와 입력 검증을 거칩니다.
+
 ## 기본 제공 툴
 
 | 모듈 | 툴 이름 | 읽기 전용 | 설명 |
 | --- | --- | :---: | --- |
 | `core` (`COMPACT`) | `inapp_discover`, `inapp_call` | 예 / 아니오 | `ToolExposureMode.COMPACT` 시 노출되는 2-tool Progressive Disclosure 게이트웨이 |
 | `core` | `mcp_get_server_info` | 예 | `serverName`, `instanceId`, `pid`, `port`, `toolExposureMode`, 툴/모킹 수, `webviewDevtoolsSocket` 반환 |
-| `core` / `okhttp` / `retrofit` / `ktor` | `api_list_endpoints`, `api_set_mock`, `api_clear_mocks`, `api_list_mocks`, `api_get_logs`, `api_clear_logs` | 혼합 | Retrofit 엔드포인트 조회, 런타임 모킹(`statusCode`, `body`, `delayMs`, `times`), 네트워크 로그 조회 |
+| `core` / `okhttp` / `retrofit` / `ktor` | `api_list_endpoints`, `api_set_mock`, `api_list_held`, `api_release_held`, `api_clear_mocks`, `api_list_mocks`, `api_get_logs`, `api_clear_logs` | 혼합 | Retrofit 엔드포인트 조회, 런타임 모킹(`statusCode`, `body`, `delayMs`, `times`, `hold`, `timeoutMs`), held 응답 조회·해제, 네트워크 로그 조회 |
 | `room` | `db_list_databases`, `db_list_tables`, `db_query`, `db_execute` | 혼합 | 테이블·DDL 스키마 조회, 읽기 전용 SQL 쿼리, 옵트인 쓰기 + Room `InvalidationTracker` 자동 갱신 |
 | `prefs` | `prefs_list_files`, `prefs_get_all`, `prefs_set`, `prefs_remove` | 혼합 | 민감 키 자동 마스킹 조회, 타입별 쓰기(`string/int/long/float/boolean`), 가드된 `clearAll` |
 

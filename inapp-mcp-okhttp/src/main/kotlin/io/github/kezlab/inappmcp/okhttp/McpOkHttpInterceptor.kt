@@ -1,14 +1,21 @@
 package io.github.kezlab.inappmcp.okhttp
 
+import io.github.kezlab.inappmcp.ApiMockRule
+import io.github.kezlab.inappmcp.HoldOutcome
 import io.github.kezlab.inappmcp.InAppMcp
 import io.github.kezlab.inappmcp.InAppMcpServer
+import io.github.kezlab.inappmcp.MockDispatch
+import io.github.kezlab.inappmcp.MockHoldSupport
 import io.github.kezlab.inappmcp.NetworkLogEntry
 import okhttp3.Interceptor
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
+import okhttp3.Request
 import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
+import java.io.IOException
+import java.net.SocketTimeoutException
 
 /**
  * OkHttp [Interceptor] that evaluates runtime MCP mock rules and records
@@ -25,34 +32,43 @@ class McpOkHttpInterceptor(
     val path = request.url.encodedPath
     val startNs = System.nanoTime()
 
-    val matched = server.matchMockRule(method = method, path = path)
-    if (matched != null) {
-      if (matched.delayMs > 0L) {
-        Thread.sleep(matched.delayMs)
-      }
-      val builder = Response.Builder()
-        .request(request)
-        .protocol(Protocol.HTTP_1_1)
-        .code(matched.statusCode)
-        .message(if (matched.statusCode in 200..299) "OK (InAppMcp)" else "Mocked Error (InAppMcp)")
-        .header(InAppMcp.HEADER_MOCKED, "true")
-        .body(matched.body.toResponseBody(matched.contentType.toMediaType()))
+    val dispatch = when (server) {
+      is MockHoldSupport -> server.dispatchMockRule(method = method, path = path)
+      else -> server.matchMockRule(method = method, path = path)
+        ?.let { MockDispatch.Immediate(it) }
+        ?: MockDispatch.NoMatch
+    }
 
-      matched.headers.forEach { (k, v) -> builder.header(k, v) }
-      val response = builder.build()
-      val elapsedMs = (System.nanoTime() - startNs) / 1_000_000L
-      server.recordNetworkLog(
-        NetworkLogEntry(
-          method = method,
-          url = url,
-          path = path,
-          statusCode = response.code,
-          durationMs = elapsedMs,
-          mocked = true,
-          responsePreview = matched.body.take(maxPreviewChars),
-        ),
+    when (dispatch) {
+      MockDispatch.NoMatch -> Unit
+      is MockDispatch.Rejected -> throw IOException("InAppMcp mock rejected: ${dispatch.reason}")
+      is MockDispatch.Immediate -> return buildMockResponse(
+        request = request,
+        rule = dispatch.rule,
+        method = method,
+        url = url,
+        path = path,
+        startNs = startNs,
       )
-      return response
+      is MockDispatch.Held -> {
+        val outcome = dispatch.handle.awaitBlocking(isCancelled = { chain.call().isCanceled() })
+        return when (outcome) {
+          is HoldOutcome.Released -> buildMockResponse(
+            request = request,
+            rule = outcome.rule,
+            method = method,
+            url = url,
+            path = path,
+            startNs = startNs,
+          )
+          is HoldOutcome.TimedOut -> throw SocketTimeoutException(
+            "InAppMcp hold '${outcome.holdId}' timed out after ${outcome.timeoutMs} ms",
+          )
+          is HoldOutcome.Cancelled -> throw IOException(
+            "InAppMcp hold '${outcome.holdId}' was cancelled (${outcome.reason})",
+          )
+        }
+      }
     }
 
     val response = chain.proceed(request)
@@ -69,6 +85,42 @@ class McpOkHttpInterceptor(
         durationMs = elapsedMs,
         mocked = response.header(InAppMcp.HEADER_MOCKED) == "true",
         responsePreview = preview,
+      ),
+    )
+    return response
+  }
+
+  private fun buildMockResponse(
+    request: Request,
+    rule: ApiMockRule,
+    method: String,
+    url: String,
+    path: String,
+    startNs: Long,
+  ): Response {
+    if (rule.delayMs > 0L) {
+      Thread.sleep(rule.delayMs)
+    }
+    val builder = Response.Builder()
+      .request(request)
+      .protocol(Protocol.HTTP_1_1)
+      .code(rule.statusCode)
+      .message(if (rule.statusCode in 200..299) "OK (InAppMcp)" else "Mocked Error (InAppMcp)")
+      .header(InAppMcp.HEADER_MOCKED, "true")
+      .body(rule.body.toResponseBody(rule.contentType.toMediaType()))
+
+    rule.headers.forEach { (k, v) -> builder.header(k, v) }
+    val response = builder.build()
+    val elapsedMs = (System.nanoTime() - startNs) / 1_000_000L
+    server.recordNetworkLog(
+      NetworkLogEntry(
+        method = method,
+        url = url,
+        path = path,
+        statusCode = response.code,
+        durationMs = elapsedMs,
+        mocked = true,
+        responsePreview = rule.body.take(maxPreviewChars),
       ),
     )
     return response

@@ -28,9 +28,9 @@ Instead of pulling in a ~10 MB Ktor Server dependency tree, `:inapp-mcp-core` ru
 - **No MCP context bloat**: Choose between **`ToolExposureMode.COMPACT`** (2 meta-tools: `inapp_discover` + `inapp_call`, capping MCP context at ~250 tokens no matter how many modules you attach) or **Zero-Context CLI mode** via `GET /actions` + `POST /actions/{name}` with [`docs/SKILL.md`](docs/SKILL.md).
 - **Chucker-style `*-no-op` drop-in**: Pair `debugImplementation` with `releaseImplementation`—zero `src/debug` vs `src/release` boilerplate.
 - **Network + Local Storage adapters**:
-  - **OkHttp**: Runtime status/body/header/latency/one-shot mocking + real/mocked log capture (`addInAppMcp(mcp)`).
-  - **Retrofit**: `retrofit.createWithInAppMcp<MyApi>(mcp)` scans `@GET`/`@POST`/`@Path`/`@Query`/`@Body` into `api_list_endpoints`.
-  - **Ktor Client**: `HttpClient { installInAppMcp(mcp) }` intercepts via the `Send` hook with non-blocking coroutine `delay(...)`.
+  - **OkHttp**: Runtime status/body/header/latency/one-shot mocking, hold/release delivery control, and real/mocked log capture (`addInAppMcp(mcp)`). Held waits honor the hold deadline, `Call.cancel()`, and thread interrupts.
+  - **Retrofit**: `retrofit.createWithInAppMcp<MyApi>(mcp)` scans `@GET`/`@POST`/`@Path`/`@Query`/`@Body` into `api_list_endpoints` (including held responses and call cancellation through OkHttp).
+  - **Ktor Client**: `HttpClient { installInAppMcp(mcp) }` intercepts via the `Send` hook with non-blocking coroutine `delay(...)` and suspend-based hold/release that removes the hold on coroutine cancellation.
   - **Room / SQLite**: `registerRoomDatabase` / `registerSqliteDatabase` exposes schema inspection (`db_list_tables`), read-only `db_query`, and opt-in `db_execute` that triggers Room's `InvalidationTracker` so Compose/Flow UI refreshes immediately.
   - **SharedPreferences**: `registerSharedPreferences` inspects and updates typed flags while automatically redacting keys matching `*token*`, `*secret*`, `*password*`, `*auth*`, `*cookie*`, `*session*`.
 - **Stateless across reinstalls + automatic Logcat banner**: Rebuilding or `am force-stop` restarting your app never breaks an active agent session, and startup logs the bound port, `instanceId`, and copy-paste `adb forward` command directly to Logcat (`I/InAppMcp`).
@@ -158,13 +158,43 @@ codex mcp add myapp --url http://127.0.0.1:8787/mcp
 agy mcp add myapp http://127.0.0.1:8787/mcp
 ```
 
+## Held mock responses (Hold & Release)
+
+Debug agents can hold a matched mock response, let an independent request observe a session expiry (for example 401 → logout), and then release the first response in a controlled order. Hold works with OkHttp, Retrofit (through OkHttp), and Ktor Client 3.x. It only controls **mock** responses: it never intercepts real server responses, replays originals, or invents a success response.
+
+```sh
+# 1. Capture A: hold GET /api/v1/orders until released (times defaults to 1, timeoutMs to 30000)
+curl -sf -X POST http://127.0.0.1:8787/actions/api_set_mock -H 'Content-Type: application/json' \
+  -d '{"method":"GET","path":"/api/v1/orders","statusCode":200,"body":"{\"id\":\"OLD-42\"}","hold":true,"times":1,"timeoutMs":30000}'
+
+# 2. Start request A in the app, then poll for its holdId (path is masked; body/headers/URL are excluded)
+curl -sf -X POST http://127.0.0.1:8787/actions/api_list_held -d '{}'
+
+# 3. Only after A is captured, register B on the same path (B replaces the rule, not A's held copy)
+curl -sf -X POST http://127.0.0.1:8787/actions/api_set_mock -H 'Content-Type: application/json' \
+  -d '{"method":"GET","path":"/api/v1/orders","statusCode":401,"times":1}'
+
+# 4. Release A; omitted fields keep their captured values
+curl -sf -X POST http://127.0.0.1:8787/actions/api_release_held -H 'Content-Type: application/json' \
+  -d '{"holdId":"<A holdId>","statusCode":200,"body":"{\"id\":\"OLD-42\"}"}'
+```
+
+Hold rules:
+
+- `hold` defaults to `false`. When `hold=true`, `times` defaults to `1` and `timeoutMs` defaults to `30000` (allowed `1..60000`). Positive `delayMs` cannot be combined with `hold=true`.
+- One concurrent hold per server. A second hold fails explicitly without consuming its rule; unrelated requests and normal mocks still proceed. Keep your client's per-host concurrency above 1 (OkHttp defaults to 5) and check call timeouts so request B can start while A is held; `timeoutMs` is an upper bound, not a progress guarantee.
+- Only `api_release_held` delivers the held response. Timeout throws a timeout error; path clear, server stop, or client cancel/shutdown cancels the hold without delivering a response.
+- `api_list_held` returns only `holdId`, `method`, masked `path`, `elapsedMs`, and `remainingMs`. `api_release_held` validation errors keep the hold active; releasing a duplicate, expired, cancelled, or unknown ID returns an explicit error.
+- `api_clear_mocks` preserves path scope, also cancels matching held responses (including exhausted one-shot rules), and returns `clearedRules` / `cancelledHolds`.
+- `FULL`, `COMPACT` (`inapp_discover` / `inapp_call`), and `/actions` share the same permission checks (`instanceId`, `executionGuard`) and input validation.
+
 ## Built-in tools
 
 | Module | Tool | Read-only | Description |
 | --- | --- | :---: | --- |
 | `core` (`COMPACT`) | `inapp_discover`, `inapp_call` | Yes / No | 2-tool Progressive Disclosure gateway when `toolExposureMode = ToolExposureMode.COMPACT` |
 | `core` | `mcp_get_server_info` | Yes | Returns `serverName`, `instanceId`, `pid`, `port`, `toolExposureMode`, counts, and `webviewDevtoolsSocket` |
-| `core` / `okhttp` / `retrofit` / `ktor` | `api_list_endpoints`, `api_set_mock`, `api_clear_mocks`, `api_list_mocks`, `api_get_logs`, `api_clear_logs` | Mixed | Retrofit endpoint discovery, runtime mocking (`statusCode`, `body`, `delayMs`, `times`), and captured network logs |
+| `core` / `okhttp` / `retrofit` / `ktor` | `api_list_endpoints`, `api_set_mock`, `api_list_held`, `api_release_held`, `api_clear_mocks`, `api_list_mocks`, `api_get_logs`, `api_clear_logs` | Mixed | Retrofit endpoint discovery, runtime mocking (`statusCode`, `body`, `delayMs`, `times`, `hold`, `timeoutMs`), held-response list/release, and captured network logs |
 | `room` | `db_list_databases`, `db_list_tables`, `db_query`, `db_execute` | Mixed | Table/DDL discovery, safe read-only SQL queries, and opt-in writes with automatic Room `InvalidationTracker` refresh |
 | `prefs` | `prefs_list_files`, `prefs_get_all`, `prefs_set`, `prefs_remove` | Mixed | SharedPreferences inspection with automatic secret redaction, typed writes, and guarded `clearAll` |
 

@@ -3,19 +3,26 @@ package io.github.kezlab.inappmcp
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 internal class DefaultInAppMcpServer(
   private val requestedPort: Int,
   private val config: InAppMcpConfig,
-) : InAppMcpServer {
+) : InAppMcpServer, MockHoldSupport {
   override val isEnabled: Boolean = true
   override val instanceId: String = UUID.randomUUID().toString()
   override val pid: Long = resolveProcessId()
 
   private val tools = ConcurrentHashMap<String, RegisteredTool>()
-  private val mockRules = ConcurrentHashMap<String, ApiMockRule>()
+  private val mockLock = Any()
+  private val mockRules = LinkedHashMap<String, StoredMockRule>()
+  private val holds = LinkedHashMap<String, HeldEntry>()
   private val networkLogs = ArrayDeque<NetworkLogEntry>()
   private val endpoints = CopyOnWriteArrayList<EndpointDescriptor>()
+
+  @Volatile
+  private var stopping: Boolean = false
 
   @Volatile
   private var httpServer: LoopbackMcpHttpServer? = null
@@ -34,6 +41,7 @@ internal class DefaultInAppMcpServer(
   @Synchronized
   override fun start(): InAppMcpServer {
     if (httpServer?.isRunning == true) return this
+    synchronized(mockLock) { stopping = false }
     val server = LoopbackMcpHttpServer(
       requestedPort = requestedPort,
       config = config,
@@ -47,10 +55,25 @@ internal class DefaultInAppMcpServer(
     return this
   }
 
-  @Synchronized
   override fun stop() {
-    httpServer?.stop()
-    httpServer = null
+    val pending = mutableListOf<Pair<HoldOutcome, List<(HoldOutcome) -> Unit>>>()
+    val serverToStop: LoopbackMcpHttpServer?
+    synchronized(this) {
+      synchronized(mockLock) {
+        stopping = true
+        for (entry in holds.values) {
+          if (entry.state == HoldState.HELD) {
+            val outcome = HoldOutcome.Cancelled(entry.holdId, "server_stopped")
+            val listeners = completeHoldLocked(entry, outcome)
+            pending += outcome to listeners
+          }
+        }
+      }
+      serverToStop = httpServer
+      httpServer = null
+    }
+    notifyPending(pending)
+    serverToStop?.stop()
   }
 
   override fun registerTool(
@@ -71,52 +94,356 @@ internal class DefaultInAppMcpServer(
   }
 
   override fun putMockRule(rule: ApiMockRule) {
+    putMockRuleInternal(rule, hold = false, timeoutMs = DEFAULT_HOLD_TIMEOUT_MS)
+  }
+
+  private fun putMockRuleInternal(rule: ApiMockRule, hold: Boolean, timeoutMs: Long) {
     val normalizedPath = normalizePath(rule.path)
     val normalizedMethod = rule.method?.trim()?.uppercase()?.takeIf { it.isNotEmpty() }
     val key = ruleKey(normalizedMethod, normalizedPath)
-    mockRules[key] = rule.copy(
-      path = normalizedPath,
-      method = normalizedMethod,
-      delayMs = rule.delayMs.coerceIn(0L, MAX_DELAY_MS),
-      remainingHits = rule.remainingHits?.coerceAtLeast(1),
-    )
+    synchronized(mockLock) {
+      mockRules[key] = StoredMockRule(
+        rule = rule.copy(
+          path = normalizedPath,
+          method = normalizedMethod,
+          delayMs = rule.delayMs.coerceIn(0L, MAX_DELAY_MS),
+          remainingHits = rule.remainingHits?.coerceAtLeast(1),
+        ),
+        hold = hold,
+        timeoutMs = timeoutMs.coerceIn(MIN_HOLD_TIMEOUT_MS, MAX_HOLD_TIMEOUT_MS),
+      )
+    }
   }
 
   override fun clearMockRules(path: String?) {
-    if (path.isNullOrBlank()) {
-      mockRules.clear()
-      return
+    clearMockRulesAndHolds(path)
+  }
+
+  private fun clearMockRulesAndHolds(path: String?): Pair<Int, Int> {
+    val normalizedPath = path?.takeIf { it.isNotBlank() }?.let(::normalizePath)
+    val pending = mutableListOf<Pair<HoldOutcome, List<(HoldOutcome) -> Unit>>>()
+    var clearedRules = 0
+    var cancelledHolds = 0
+    synchronized(mockLock) {
+      val it = mockRules.entries.iterator()
+      while (it.hasNext()) {
+        val rule = it.next().value.rule
+        if (normalizedPath == null || rule.path == normalizedPath || rule.path.endsWith(normalizedPath)) {
+          it.remove()
+          clearedRules++
+        }
+      }
+      for (entry in holds.values) {
+        if (entry.state != HoldState.HELD) continue
+        if (normalizedPath == null || entry.path == normalizedPath || entry.path.endsWith(normalizedPath)) {
+          val outcome = HoldOutcome.Cancelled(
+            entry.holdId,
+            if (normalizedPath == null) "cleared" else "path_cleared",
+          )
+          val listeners = completeHoldLocked(entry, outcome)
+          pending += outcome to listeners
+          cancelledHolds++
+        }
+      }
     }
-    val normalized = normalizePath(path)
-    mockRules.entries.removeIf { (_, rule) ->
-      rule.path == normalized || rule.path.endsWith(normalized)
-    }
+    notifyPending(pending)
+    return clearedRules to cancelledHolds
   }
 
   override fun activeMockRules(): List<ApiMockRule> =
-    mockRules.values.sortedWith(compareBy<ApiMockRule> { it.path }.thenBy { it.method ?: "" })
+    activeMockRuleViews().map { it.rule }
 
-  @Synchronized
+  private fun activeMockRuleViews(): List<StoredMockRule> = synchronized(mockLock) {
+    mockRules.values.sortedWith(
+      compareBy<StoredMockRule> { it.rule.path }.thenBy { it.rule.method ?: "" },
+    )
+  }
+
   override fun matchMockRule(method: String, path: String): ApiMockRule? {
     val upperMethod = method.uppercase()
     val normalizedPath = normalizePath(path)
+    return synchronized(mockLock) {
+      val matchedEntry = findMatchingRuleLocked(upperMethod, normalizedPath) ?: return@synchronized null
+      val stored = matchedEntry.value
+      if (stored.hold) {
+        throw IllegalStateException(
+          "Mock rule '${stored.rule.method ?: "*"} ${stored.rule.path}' is configured with hold=true; " +
+            "use a hold-aware InAppMcp client adapter.",
+        )
+      }
+      consumeMatchedRuleLocked(matchedEntry)
+    }
+  }
 
-    val matchedEntry = mockRules.entries.firstOrNull { (_, rule) ->
+  override fun dispatchMockRule(method: String, path: String): MockDispatch {
+    val upperMethod = method.uppercase()
+    val normalizedPath = normalizePath(path)
+    val pending = mutableListOf<Pair<HoldOutcome, List<(HoldOutcome) -> Unit>>>()
+    val result = synchronized(mockLock) {
+      val now = System.nanoTime()
+      for (entry in holds.values) {
+        if (entry.state == HoldState.HELD && now >= entry.deadlineNanos) {
+          val outcome = HoldOutcome.TimedOut(entry.holdId, entry.timeoutMs)
+          val listeners = completeHoldLocked(entry, outcome)
+          pending += outcome to listeners
+        }
+      }
+      val matchedEntry = findMatchingRuleLocked(upperMethod, normalizedPath)
+        ?: return@synchronized MockDispatch.NoMatch
+      val stored = matchedEntry.value
+      if (!stored.hold) {
+        return@synchronized MockDispatch.Immediate(consumeMatchedRuleLocked(matchedEntry))
+      }
+      if (stopping) {
+        return@synchronized MockDispatch.Rejected("In-App MCP server is stopping; cannot register a new held mock.")
+      }
+      val activeHold = holds.values.firstOrNull { it.state == HoldState.HELD }
+      if (activeHold != null && holds.values.count { it.state == HoldState.HELD } >= MAX_CONCURRENT_HOLDS) {
+        return@synchronized MockDispatch.Rejected(
+          "Concurrent hold limit ($MAX_CONCURRENT_HOLDS) reached; active holdId=${activeHold.holdId}.",
+        )
+      }
+      val rule = consumeMatchedRuleLocked(matchedEntry)
+      val timeoutMs = stored.timeoutMs.coerceIn(MIN_HOLD_TIMEOUT_MS, MAX_HOLD_TIMEOUT_MS)
+      val entry = HeldEntry(
+        holdId = "hold-${UUID.randomUUID()}",
+        method = upperMethod,
+        path = rule.path,
+        createdAtNanos = now,
+        deadlineNanos = now + timeoutMs * 1_000_000L,
+        timeoutMs = timeoutMs,
+        response = rule.copy(delayMs = 0L, remainingHits = null),
+      )
+      holds[entry.holdId] = entry
+      pruneTerminalHoldsLocked()
+      MockDispatch.Held(DefaultHeldMockHandle(entry))
+    }
+    notifyPending(pending)
+    return result
+  }
+
+  private fun findMatchingRuleLocked(
+    upperMethod: String,
+    normalizedPath: String,
+  ): MutableMap.MutableEntry<String, StoredMockRule>? {
+    return mockRules.entries.firstOrNull { (_, stored) ->
+      val rule = stored.rule
       (rule.method == null || rule.method == upperMethod) && rule.path == normalizedPath
-    } ?: mockRules.entries.firstOrNull { (_, rule) ->
+    } ?: mockRules.entries.firstOrNull { (_, stored) ->
+      val rule = stored.rule
       (rule.method == null || rule.method == upperMethod) && normalizedPath.endsWith(rule.path)
-    } ?: return null
+    }
+  }
 
-    val matched = matchedEntry.value
+  private fun consumeMatchedRuleLocked(entry: MutableMap.MutableEntry<String, StoredMockRule>): ApiMockRule {
+    val stored = entry.value
+    val matched = stored.rule
     val hits = matched.remainingHits
     if (hits != null) {
       if (hits <= 1) {
-        mockRules.remove(matchedEntry.key)
+        mockRules.remove(entry.key)
       } else {
-        mockRules[matchedEntry.key] = matched.copy(remainingHits = hits - 1)
+        mockRules[entry.key] = stored.copy(rule = matched.copy(remainingHits = hits - 1))
       }
     }
     return matched
+  }
+
+  private fun pruneTerminalHoldsLocked() {
+    if (holds.size <= MAX_HOLD_HISTORY) return
+    val iterator = holds.entries.iterator()
+    while (iterator.hasNext() && holds.size > MAX_HOLD_HISTORY) {
+      val entry = iterator.next()
+      if (entry.value.state != HoldState.HELD) {
+        iterator.remove()
+      }
+    }
+  }
+
+  private fun completeHoldLocked(entry: HeldEntry, outcome: HoldOutcome): List<(HoldOutcome) -> Unit> {
+    if (entry.state != HoldState.HELD) return emptyList()
+    entry.state = when (outcome) {
+      is HoldOutcome.Released -> HoldState.RELEASED
+      is HoldOutcome.TimedOut -> HoldState.TIMED_OUT
+      is HoldOutcome.Cancelled -> HoldState.CANCELLED
+    }
+    entry.outcome = outcome
+    val listeners = entry.observers.toList()
+    entry.observers.clear()
+    return listeners
+  }
+
+  private fun cancelEntry(entry: HeldEntry, reason: String) {
+    val pending = mutableListOf<Pair<HoldOutcome, List<(HoldOutcome) -> Unit>>>()
+    synchronized(mockLock) {
+      if (entry.state == HoldState.HELD) {
+        val outcome = HoldOutcome.Cancelled(entry.holdId, reason)
+        val listeners = completeHoldLocked(entry, outcome)
+        pending += outcome to listeners
+      }
+    }
+    notifyPending(pending)
+  }
+
+  private fun notifyListeners(outcome: HoldOutcome, listeners: List<(HoldOutcome) -> Unit>) {
+    listeners.forEach { listener -> runCatching { listener(outcome) } }
+  }
+
+  private fun notifyPending(pending: List<Pair<HoldOutcome, List<(HoldOutcome) -> Unit>>>) {
+    pending.forEach { (outcome, listeners) -> notifyListeners(outcome, listeners) }
+  }
+
+  private inner class DefaultHeldMockHandle(private val entry: HeldEntry) : HeldMockHandle {
+    override val holdId: String get() = entry.holdId
+    override val timeoutMs: Long get() = entry.timeoutMs
+
+    override fun remainingMillis(): Long {
+      val remainingNanos = entry.deadlineNanos - System.nanoTime()
+      if (remainingNanos <= 0L) return 0L
+      return (remainingNanos + 999_999L) / 1_000_000L
+    }
+
+    override fun currentOutcome(): HoldOutcome? = synchronized(mockLock) { entry.outcome }
+
+    override fun observe(listener: (HoldOutcome) -> Unit): () -> Unit {
+      var immediateOutcome: HoldOutcome? = null
+      synchronized(mockLock) {
+        val outcome = entry.outcome
+        if (outcome != null) {
+          immediateOutcome = outcome
+        } else {
+          entry.observers += listener
+        }
+      }
+      immediateOutcome?.let { outcome -> runCatching { listener(outcome) } }
+      return {
+        synchronized(mockLock) { entry.observers.remove(listener) }
+        Unit
+      }
+    }
+
+    override fun expireIfDue(): HoldOutcome? {
+      val pending = mutableListOf<Pair<HoldOutcome, List<(HoldOutcome) -> Unit>>>()
+      val outcome = synchronized(mockLock) {
+        if (entry.state == HoldState.HELD && System.nanoTime() >= entry.deadlineNanos) {
+          val timedOut = HoldOutcome.TimedOut(entry.holdId, entry.timeoutMs)
+          val listeners = completeHoldLocked(entry, timedOut)
+          pending += timedOut to listeners
+          timedOut
+        } else {
+          entry.outcome
+        }
+      }
+      notifyPending(pending)
+      return outcome
+    }
+
+    override fun cancel() {
+      cancelEntry(entry, "client_cancelled")
+    }
+
+    override fun awaitBlocking(isCancelled: () -> Boolean): HoldOutcome {
+      currentOutcome()?.let { return it }
+      val latch = CountDownLatch(1)
+      val stopObserving = observe { latch.countDown() }
+      try {
+        while (true) {
+          currentOutcome()?.let { return it }
+          val cancelled = runCatching { isCancelled() }.getOrDefault(false)
+          if (cancelled) {
+            cancelEntry(entry, "client_cancelled")
+            return currentOutcome() ?: HoldOutcome.Cancelled(entry.holdId, "client_cancelled")
+          }
+          val now = System.nanoTime()
+          val deadlinePassed = synchronized(mockLock) { now >= entry.deadlineNanos }
+          if (deadlinePassed) {
+            val expired = expireIfDue()
+            if (expired != null) return expired
+          }
+          val waitMs = remainingMillis().coerceIn(1L, CANCEL_POLL_INTERVAL_MS)
+          try {
+            latch.await(waitMs, TimeUnit.MILLISECONDS)
+          } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+            cancelEntry(entry, "interrupted")
+            return currentOutcome() ?: HoldOutcome.Cancelled(entry.holdId, "interrupted")
+          }
+        }
+      } finally {
+        stopObserving()
+      }
+    }
+  }
+
+  private fun releaseHeld(holdId: String, overrides: ReleaseOverrides): ReleaseResult {
+    val pending = mutableListOf<Pair<HoldOutcome, List<(HoldOutcome) -> Unit>>>()
+    val result = synchronized(mockLock) {
+      val entry = holds[holdId] ?: return@synchronized ReleaseResult.Failure("Unknown holdId '$holdId'.")
+      when (entry.state) {
+        HoldState.HELD -> {
+          val now = System.nanoTime()
+          if (now >= entry.deadlineNanos) {
+            val outcome = HoldOutcome.TimedOut(entry.holdId, entry.timeoutMs)
+            val listeners = completeHoldLocked(entry, outcome)
+            pending += outcome to listeners
+            ReleaseResult.Failure("Hold '$holdId' has expired after ${entry.timeoutMs} ms.")
+          } else {
+            val rule = entry.response.copy(
+              statusCode = overrides.statusCode ?: entry.response.statusCode,
+              body = overrides.body ?: entry.response.body,
+              headers = overrides.headers ?: entry.response.headers,
+            )
+            val outcome = HoldOutcome.Released(rule)
+            val listeners = completeHoldLocked(entry, outcome)
+            pending += outcome to listeners
+            ReleaseResult.Success(entry.holdId, rule.statusCode)
+          }
+        }
+        HoldState.RELEASED -> ReleaseResult.Failure("Hold '$holdId' was already released.")
+        HoldState.TIMED_OUT -> ReleaseResult.Failure("Hold '$holdId' has already timed out.")
+        HoldState.CANCELLED -> ReleaseResult.Failure("Hold '$holdId' was cancelled.")
+      }
+    }
+    notifyPending(pending)
+    return result
+  }
+
+  private fun listHeldSnapshots(): List<Map<String, Any?>> {
+    val pending = mutableListOf<Pair<HoldOutcome, List<(HoldOutcome) -> Unit>>>()
+    val now = System.nanoTime()
+    val items = synchronized(mockLock) {
+      holds.values.mapNotNull { entry ->
+        if (entry.state != HoldState.HELD) return@mapNotNull null
+        if (now >= entry.deadlineNanos) {
+          val outcome = HoldOutcome.TimedOut(entry.holdId, entry.timeoutMs)
+          val listeners = completeHoldLocked(entry, outcome)
+          pending += outcome to listeners
+          return@mapNotNull null
+        }
+        linkedMapOf<String, Any?>(
+          "holdId" to entry.holdId,
+          "method" to entry.method,
+          "path" to maskHeldPath(entry.path),
+          "elapsedMs" to ((now - entry.createdAtNanos) / 1_000_000L).coerceAtLeast(0L),
+          "remainingMs" to ((entry.deadlineNanos - now + 999_999L) / 1_000_000L).coerceAtLeast(0L),
+        )
+      }
+    }
+    notifyPending(pending)
+    return items
+  }
+
+  private fun maskHeldPath(path: String): String {
+    if (path.isEmpty()) return path
+    return path.split('/').joinToString("/") { segment ->
+      when {
+        segment.isEmpty() -> segment
+        segment.all { it.isDigit() } -> "{id}"
+        UUID_PATTERN.matches(segment) -> "{id}"
+        segment.contains('@') || segment.length >= 16 -> "{masked}"
+        else -> segment
+      }
+    }
   }
 
   override fun recordNetworkLog(entry: NetworkLogEntry) {
@@ -371,7 +698,8 @@ internal class DefaultInAppMcpServer(
           "registeredToolCount" to tools.size,
           "actionsEndpoint" to "/actions",
           "requireInstanceId" to config.requireInstanceId,
-          "activeMockCount" to mockRules.size,
+          "activeMockCount" to activeMockRules().size,
+          "activeHeldCount" to listHeldSnapshots().size,
           "registeredEndpointCount" to endpoints.size,
           "webviewDevtoolsSocket" to if (pid > 0) "localabstract:webview_devtools_remote_$pid" else null,
         ),
@@ -380,22 +708,54 @@ internal class DefaultInAppMcpServer(
 
     registerTool(
       name = "api_set_mock",
-      description = "Register a runtime HTTP mock response for matching OkHttp or Ktor Client requests.",
+      description = "Register a runtime HTTP mock response for matching OkHttp or Ktor Client requests. Set hold=true to block delivery until api_release_held.",
       readOnly = false,
       schema = {
         string("path", description = "Exact API path or path suffix, e.g. /api/v1/orders", required = true)
         integer("statusCode", description = "HTTP status code to return, e.g. 200, 401, 500", required = true)
         string("body", description = "Raw response body string (JSON or text)")
         string("method", description = "Optional HTTP method filter: GET, POST, PUT, DELETE, PATCH")
-        integer("delayMs", description = "Optional artificial latency in milliseconds (0..30000)")
+        integer("delayMs", description = "Optional artificial latency in milliseconds (0..30000); cannot be combined with hold=true")
         string("contentType", description = "Optional Content-Type header (default: application/json; charset=utf-8)")
         stringMap("headers", description = "Optional custom response headers")
-        integer("times", description = "Optional hit count limit (e.g. 1 for a one-shot failure)")
+        integer("times", description = "Optional hit count limit (e.g. 1 for a one-shot failure); defaults to 1 when hold=true")
+        boolean("hold", description = "When true, hold the matched mock response until api_release_held (default false)")
+        integer("timeoutMs", description = "Maximum hold duration in milliseconds (1..60000, default 30000 when hold=true)")
       },
     ) { args ->
       val path = args.requireString("path")
       val statusCode = args.int("statusCode")
         ?: return@registerTool ToolResult.error("Missing required integer 'statusCode'")
+      val raw = args.rawMap()
+      val hold = when (val value = raw["hold"]) {
+        null -> false
+        is Boolean -> value
+        is String -> value.toBooleanStrictOrNull()
+          ?: return@registerTool ToolResult.error("Invalid boolean 'hold': $value")
+        else -> return@registerTool ToolResult.error("Invalid boolean 'hold'.")
+      }
+      val delayMs = args.long("delayMs") ?: 0L
+      val timeoutMs = if (hold) {
+        val rawTimeout = raw["timeoutMs"]
+        val parsed = if (rawTimeout == null) {
+          DEFAULT_HOLD_TIMEOUT_MS
+        } else {
+          args.long("timeoutMs")
+            ?: return@registerTool ToolResult.error("Invalid integer 'timeoutMs'.")
+        }
+        if (delayMs > 0L) {
+          return@registerTool ToolResult.error("delayMs cannot be combined with hold=true.")
+        }
+        if (parsed !in MIN_HOLD_TIMEOUT_MS..MAX_HOLD_TIMEOUT_MS) {
+          return@registerTool ToolResult.error(
+            "timeoutMs must be between $MIN_HOLD_TIMEOUT_MS and $MAX_HOLD_TIMEOUT_MS when hold=true.",
+          )
+        }
+        parsed
+      } else {
+        DEFAULT_HOLD_TIMEOUT_MS
+      }
+      val times = if (hold) args.int("times") ?: 1 else args.int("times")
       val defaultBody = if (statusCode in 200..299) {
         "{}"
       } else {
@@ -408,51 +768,120 @@ internal class DefaultInAppMcpServer(
         method = args.string("method"),
         contentType = args.string("contentType") ?: "application/json; charset=utf-8",
         headers = args.stringMap("headers").orEmpty(),
-        delayMs = args.long("delayMs") ?: 0L,
-        remainingHits = args.int("times"),
+        delayMs = delayMs,
+        remainingHits = times,
       )
-      putMockRule(rule)
+      putMockRuleInternal(rule, hold = hold, timeoutMs = timeoutMs)
+      val payload = linkedMapOf<String, Any?>(
+        "registered" to true,
+        "path" to normalizePath(rule.path),
+        "method" to (rule.method?.uppercase() ?: "*"),
+        "statusCode" to rule.statusCode,
+        "delayMs" to rule.delayMs.coerceIn(0L, MAX_DELAY_MS),
+        "remainingHits" to rule.remainingHits?.coerceAtLeast(1),
+        "hold" to hold,
+      )
+      if (hold) payload["timeoutMs"] = timeoutMs
+      ToolResult.json(payload)
+    }
+
+    registerTool(
+      name = "api_clear_mocks",
+      description = "Clear active runtime API mock rules (all or a path) and cancel any matching held mock responses.",
+      readOnly = false,
+      schema = {
+        string("path", description = "Optional API path to clear; omit to clear all mock rules and held responses")
+      },
+    ) { args ->
+      val path = args.string("path")
+      val (clearedRules, cancelledHolds) = clearMockRulesAndHolds(path)
       ToolResult.json(
         linkedMapOf(
-          "registered" to true,
-          "path" to normalizePath(rule.path),
-          "method" to (rule.method?.uppercase() ?: "*"),
-          "statusCode" to rule.statusCode,
-          "delayMs" to rule.delayMs.coerceIn(0L, MAX_DELAY_MS),
-          "remainingHits" to rule.remainingHits,
+          "clearedRules" to clearedRules,
+          "cancelledHolds" to cancelledHolds,
         ),
       )
     }
 
     registerTool(
-      name = "api_clear_mocks",
-      description = "Clear all active runtime API mock rules, or clear only rules matching a specific path.",
+      name = "api_list_held",
+      description = "List currently held mock responses with holdId, method, masked path, elapsedMs, and remainingMs.",
+      readOnly = true,
+    ) {
+      ToolResult.json(listHeldSnapshots())
+    }
+
+    registerTool(
+      name = "api_release_held",
+      description = "Release a held mock response by holdId. Omitted fields keep their captured values; validation errors keep the hold active.",
       readOnly = false,
       schema = {
-        string("path", description = "Optional API path to clear; omit to clear all mock rules")
+        string("holdId", description = "Hold ID returned by api_list_held", required = true)
+        integer("statusCode", description = "Optional replacement HTTP status code")
+        string("body", description = "Optional replacement response body string")
+        stringMap("headers", description = "Optional replacement response headers")
       },
     ) { args ->
-      val path = args.string("path")
-      clearMockRules(path)
-      ToolResult.text(
-        if (path.isNullOrBlank()) "Cleared all active API mock rules." else "Cleared API mock rules matching '$path'.",
-      )
+      val holdId = args.string("holdId")?.trim().orEmpty()
+      if (holdId.isEmpty()) {
+        return@registerTool ToolResult.error("Missing required string 'holdId'.")
+      }
+      val raw = args.rawMap()
+      val statusCode = if (raw.containsKey("statusCode")) {
+        val code = args.int("statusCode")
+          ?: return@registerTool ToolResult.error("Invalid integer 'statusCode'.")
+        if (code !in 100..599) {
+          return@registerTool ToolResult.error("statusCode must be between 100 and 599.")
+        }
+        code
+      } else {
+        null
+      }
+      val body = if (raw.containsKey("body")) {
+        val value = raw["body"]
+        if (value !is String) {
+          return@registerTool ToolResult.error("Invalid string 'body'.")
+        }
+        value
+      } else {
+        null
+      }
+      val headers = if (raw.containsKey("headers")) {
+        args.stringMap("headers")
+          ?: return@registerTool ToolResult.error("Invalid object 'headers'.")
+      } else {
+        null
+      }
+      when (val result = releaseHeld(holdId, ReleaseOverrides(statusCode, body, headers))) {
+        is ReleaseResult.Success -> ToolResult.json(
+          linkedMapOf(
+            "released" to true,
+            "holdId" to result.holdId,
+            "statusCode" to result.statusCode,
+          ),
+        )
+        is ReleaseResult.Failure -> ToolResult.error(result.message)
+      }
     }
 
     registerTool(
       name = "api_list_mocks",
-      description = "List all currently active runtime HTTP mock rules.",
+      description = "List all currently active runtime HTTP mock rules, including hold settings.",
       readOnly = true,
     ) {
-      val list = activeMockRules().map { rule ->
-        linkedMapOf<String, Any?>(
+      val list = activeMockRuleViews().map { stored ->
+        val rule = stored.rule
+        val item = linkedMapOf<String, Any?>(
           "path" to rule.path,
           "method" to (rule.method ?: "*"),
           "statusCode" to rule.statusCode,
           "delayMs" to rule.delayMs,
           "contentType" to rule.contentType,
           "remainingHits" to rule.remainingHits,
+          "hold" to stored.hold,
         )
+        if (stored.hold) item["timeoutMs"] = stored.timeoutMs
+        item
       }
       ToolResult.json(list)
     }
@@ -566,7 +995,47 @@ internal class DefaultInAppMcpServer(
 
   companion object {
     private const val MAX_DELAY_MS = 30_000L
+    private const val MIN_HOLD_TIMEOUT_MS = 1L
+    private const val MAX_HOLD_TIMEOUT_MS = 60_000L
+    private const val DEFAULT_HOLD_TIMEOUT_MS = 30_000L
+    private const val MAX_CONCURRENT_HOLDS = 1
+    private const val MAX_HOLD_HISTORY = 256
+    private const val CANCEL_POLL_INTERVAL_MS = 25L
     private const val META_TOOL_DISCOVER = "inapp_discover"
     private const val META_TOOL_CALL = "inapp_call"
+    private val UUID_PATTERN = Regex(
+      "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+    )
   }
+}
+
+private data class StoredMockRule(
+  val rule: ApiMockRule,
+  val hold: Boolean,
+  val timeoutMs: Long,
+)
+
+private class HeldEntry(
+  val holdId: String,
+  val method: String,
+  val path: String,
+  val createdAtNanos: Long,
+  val deadlineNanos: Long,
+  val timeoutMs: Long,
+  val response: ApiMockRule,
+) {
+  var state: HoldState = HoldState.HELD
+  var outcome: HoldOutcome? = null
+  val observers = mutableListOf<(HoldOutcome) -> Unit>()
+}
+
+private data class ReleaseOverrides(
+  val statusCode: Int? = null,
+  val body: String? = null,
+  val headers: Map<String, String>? = null,
+)
+
+private sealed class ReleaseResult {
+  data class Success(val holdId: String, val statusCode: Int) : ReleaseResult()
+  data class Failure(val message: String) : ReleaseResult()
 }
