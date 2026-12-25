@@ -60,6 +60,7 @@ class McpDataStoreConfig {
  *
  * Updates written through `datastore_set` and `datastore_remove` run via `DataStore.edit`,
  * so active `Flow` / Compose collectors observe changes immediately.
+ * Note: `byteArray` keys require AndroidX DataStore `1.1.0+`.
  */
 fun InAppMcpServer.registerPreferencesDataStore(
   name: String,
@@ -142,7 +143,8 @@ private class PreferencesDataStoreBackend(
   }
 
   override suspend fun setValue(key: String, rawValue: Any, type: String) {
-    val parsedValue: Any = when (type) {
+    val normalizedType = type.lowercase()
+    val parsedValue: Any = when (normalizedType) {
       "string" -> rawValue.toString()
       "int" -> rawValue.toString().toIntOrNull()
         ?: throw IllegalArgumentException("Invalid int: '$rawValue'")
@@ -173,7 +175,7 @@ private class PreferencesDataStoreBackend(
       mutable.asMap().keys
         .filter { it.name == key }
         .forEach { mutable.remove(it) }
-      when (type) {
+      when (normalizedType) {
         "string" -> mutable[stringPreferencesKey(key)] = parsedValue as String
         "int" -> mutable[intPreferencesKey(key)] = parsedValue as Int
         "long" -> mutable[longPreferencesKey(key)] = parsedValue as Long
@@ -217,8 +219,8 @@ private class TypedDataStoreBackend<T>(
     val updater = update ?: throw UnsupportedOperationException("Typed DataStore does not provide an update handler.")
     val serialized = when (rawValue) {
       is List<*> -> {
-        val items = parseStringSetValue(rawValue).sorted()
-        items.joinToString(prefix = "[", postfix = "]") { "\"${escapeJsonString(it)}\"" }
+        val items = parseStringListValue(rawValue)
+        items.joinToString(separator = ",", prefix = "[", postfix = "]") { "\"${escapeJsonString(it)}\"" }
       }
       else -> rawValue.toString()
     }
@@ -291,6 +293,9 @@ private class DataStoreRegistry(private val server: InAppMcpServer) {
         } catch (e: TimeoutCancellationException) {
           item["entryCount"] = null
           item["error"] = "Timed out after ${ds.config.operationTimeoutMs}ms"
+        } catch (e: InterruptedException) {
+          Thread.currentThread().interrupt()
+          return@registerTool ToolResult.error("Interrupted while listing DataStores.")
         } catch (e: Exception) {
           item["entryCount"] = null
           item["error"] = e.message ?: e::class.java.simpleName
@@ -318,6 +323,9 @@ private class DataStoreRegistry(private val server: InAppMcpServer) {
         return@registerTool ToolResult.error(
           "Reading DataStore '${ds.name}' timed out after ${ds.config.operationTimeoutMs}ms.",
         )
+      } catch (e: InterruptedException) {
+        Thread.currentThread().interrupt()
+        return@registerTool ToolResult.error("Interrupted while reading DataStore '${ds.name}'.")
       } catch (e: Exception) {
         return@registerTool ToolResult.error(
           "Failed to read DataStore '${ds.name}': ${e.message ?: e::class.java.simpleName}",
@@ -382,11 +390,14 @@ private class DataStoreRegistry(private val server: InAppMcpServer) {
         )
 
       try {
-        awaitStore(ds) { ds.backend.setValue(key, rawValue, normalizedType) }
+        awaitStore(ds) { ds.backend.setValue(key, rawValue, canonicalType) }
       } catch (e: TimeoutCancellationException) {
         return@registerTool ToolResult.error(
           "Writing DataStore '${ds.name}' timed out after ${ds.config.operationTimeoutMs}ms.",
         )
+      } catch (e: InterruptedException) {
+        Thread.currentThread().interrupt()
+        return@registerTool ToolResult.error("Interrupted while writing DataStore '${ds.name}'.")
       } catch (e: IllegalArgumentException) {
         return@registerTool ToolResult.error(e.message ?: "Invalid value for type '$canonicalType'.")
       } catch (e: Exception) {
@@ -438,6 +449,9 @@ private class DataStoreRegistry(private val server: InAppMcpServer) {
           return@registerTool ToolResult.error(
             "Clearing DataStore '${ds.name}' timed out after ${ds.config.operationTimeoutMs}ms.",
           )
+        } catch (e: InterruptedException) {
+          Thread.currentThread().interrupt()
+          return@registerTool ToolResult.error("Interrupted while clearing DataStore '${ds.name}'.")
         } catch (e: Exception) {
           return@registerTool ToolResult.error(
             "Failed to clear DataStore '${ds.name}': ${e.message ?: e::class.java.simpleName}",
@@ -456,6 +470,9 @@ private class DataStoreRegistry(private val server: InAppMcpServer) {
         return@registerTool ToolResult.error(
           "Removing key '$key' from DataStore '${ds.name}' timed out after ${ds.config.operationTimeoutMs}ms.",
         )
+      } catch (e: InterruptedException) {
+        Thread.currentThread().interrupt()
+        return@registerTool ToolResult.error("Interrupted while removing key '$key' from DataStore '${ds.name}'.")
       } catch (e: IllegalArgumentException) {
         return@registerTool ToolResult.error(e.message ?: "Failed to remove key '$key'.")
       } catch (e: Exception) {
@@ -490,6 +507,8 @@ private class DataStoreRegistry(private val server: InAppMcpServer) {
     }
   }
 
+  private fun isStringSet(value: Set<*>): Boolean = value.all { it is String }
+
   private fun valueTypeName(value: Any?): String = when (value) {
     null -> "null"
     is Boolean -> "boolean"
@@ -498,10 +517,19 @@ private class DataStoreRegistry(private val server: InAppMcpServer) {
     is Float -> "float"
     is Double -> "double"
     is String -> "string"
-    is Set<*> -> "stringSet"
+    is Set<*> -> if (isStringSet(value)) "stringSet" else "array"
     is ByteArray -> "byteArray"
     is Map<*, *> -> "object"
-    is List<*> -> "array"
+    is Iterable<*>,
+    is Array<*>,
+    is IntArray,
+    is LongArray,
+    is FloatArray,
+    is DoubleArray,
+    is BooleanArray,
+    is ShortArray,
+    is CharArray,
+    -> "array"
     else -> value::class.java.simpleName.lowercase()
   }
 
@@ -509,13 +537,26 @@ private class DataStoreRegistry(private val server: InAppMcpServer) {
     null -> null
     is Boolean, is Int, is Long, is Float, is Double, is String -> value
     is ByteArray -> Base64Codec.encode(value)
-    is Set<*> -> value.map { it?.toString() }.sortedBy { it ?: "" }
-    is List<*> -> value.map { normalizeValue(it, store) }
+    is Set<*> -> if (isStringSet(value)) {
+      value.map { it as String }.sorted()
+    } else {
+      value.map { normalizeValue(it, store) }
+    }
+    is Iterable<*> -> value.map { normalizeValue(it, store) }
+    is Array<*> -> value.map { normalizeValue(it, store) }
+    is IntArray -> value.toList()
+    is LongArray -> value.toList()
+    is FloatArray -> value.toList()
+    is DoubleArray -> value.toList()
+    is BooleanArray -> value.toList()
+    is ShortArray -> value.map { it.toInt() }
+    is CharArray -> value.map { it.toString() }
     is Map<*, *> -> {
       val out = LinkedHashMap<String, Any?>()
-      val sortedKeys = value.keys.mapNotNull { it?.toString() }.sorted()
-      for (k in sortedKeys) {
-        val rawEntry = value[k]
+      val sortedEntries = value.entries
+        .map { (rawKey, rawVal) -> (rawKey?.toString() ?: "null") to rawVal }
+        .sortedBy { it.first }
+      for ((k, rawEntry) in sortedEntries) {
         out[k] = if (store.isRedactedKey(k)) REDACTED_VALUE else normalizeValue(rawEntry, store)
       }
       out
@@ -545,16 +586,20 @@ private class DataStoreRegistry(private val server: InAppMcpServer) {
   }
 }
 
+private fun parseStringListValue(rawValue: List<*>): List<String> {
+  val result = ArrayList<String>(rawValue.size)
+  for (item in rawValue) {
+    if (item !is String) {
+      throw IllegalArgumentException("Invalid stringSet: every element must be a string.")
+    }
+    result += item
+  }
+  return result
+}
+
 private fun parseStringSetValue(rawValue: Any): Set<String> {
   if (rawValue is List<*>) {
-    val result = LinkedHashSet<String>()
-    for (item in rawValue) {
-      if (item !is String) {
-        throw IllegalArgumentException("Invalid stringSet: every element must be a string.")
-      }
-      result += item
-    }
-    return result
+    return LinkedHashSet(parseStringListValue(rawValue))
   }
   return JsonStringArrayParser(rawValue.toString()).parse()
 }
@@ -711,7 +756,7 @@ private object Base64Codec {
   }
 
   fun decode(input: String): ByteArray {
-    val clean = input.trim()
+    val clean = input.trim().filter { it != '\r' && it != '\n' }
     if (clean.isEmpty()) return ByteArray(0)
     if (clean.length % 4 != 0) {
       throw IllegalArgumentException("Invalid Base64 byteArray: length must be a multiple of 4.")
