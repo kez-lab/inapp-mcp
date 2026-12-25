@@ -111,6 +111,7 @@ class InAppMcpGradlePluginFunctionalTest {
         retrofit()
         room()
         prefs()
+        datastore()
       """.trimIndent(),
     )
 
@@ -127,25 +128,25 @@ class InAppMcpGradlePluginFunctionalTest {
     assertTrue(
       out,
       out.contains(
-        "WIRED[debugImplementation]=io.github.kez-lab:inapp-mcp-prefs:$ver,io.github.kez-lab:inapp-mcp-retrofit:$ver,io.github.kez-lab:inapp-mcp-room:$ver",
+        "WIRED[debugImplementation]=io.github.kez-lab:inapp-mcp-datastore:$ver,io.github.kez-lab:inapp-mcp-prefs:$ver,io.github.kez-lab:inapp-mcp-retrofit:$ver,io.github.kez-lab:inapp-mcp-room:$ver",
       ),
     )
     assertTrue(
       out,
       out.contains(
-        "WIRED[releaseImplementation]=io.github.kez-lab:inapp-mcp-prefs-no-op:$ver,io.github.kez-lab:inapp-mcp-retrofit-no-op:$ver,io.github.kez-lab:inapp-mcp-room-no-op:$ver",
+        "WIRED[releaseImplementation]=io.github.kez-lab:inapp-mcp-datastore-no-op:$ver,io.github.kez-lab:inapp-mcp-prefs-no-op:$ver,io.github.kez-lab:inapp-mcp-retrofit-no-op:$ver,io.github.kez-lab:inapp-mcp-room-no-op:$ver",
       ),
     )
     assertTrue(
       out,
       out.contains(
-        "WIRED[qaImplementation]=io.github.kez-lab:inapp-mcp-prefs-no-op:$ver,io.github.kez-lab:inapp-mcp-retrofit-no-op:$ver,io.github.kez-lab:inapp-mcp-room-no-op:$ver",
+        "WIRED[qaImplementation]=io.github.kez-lab:inapp-mcp-datastore-no-op:$ver,io.github.kez-lab:inapp-mcp-prefs-no-op:$ver,io.github.kez-lab:inapp-mcp-retrofit-no-op:$ver,io.github.kez-lab:inapp-mcp-room-no-op:$ver",
       ),
     )
     assertTrue(
       out,
       out.contains(
-        "WIRED[stagingImplementation]=io.github.kez-lab:inapp-mcp-prefs-no-op:$ver,io.github.kez-lab:inapp-mcp-retrofit-no-op:$ver,io.github.kez-lab:inapp-mcp-room-no-op:$ver",
+        "WIRED[stagingImplementation]=io.github.kez-lab:inapp-mcp-datastore-no-op:$ver,io.github.kez-lab:inapp-mcp-prefs-no-op:$ver,io.github.kez-lab:inapp-mcp-retrofit-no-op:$ver,io.github.kez-lab:inapp-mcp-room-no-op:$ver",
       ),
     )
   }

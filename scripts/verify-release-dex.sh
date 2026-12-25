@@ -23,6 +23,7 @@ needles = [
     b"inapp_discover",
     b"db_query",
     b"prefs_set",
+    b"datastore_set",
 ]
 
 header = f"{'APK':<9} {'Size (MB)':>9} " + " ".join(f"{n.decode():>21}" for n in needles)
@@ -59,5 +60,5 @@ if release_leaks > 0:
     print(f"\nFAIL: Found {release_leaks} debug MCP runtime references in release DEX!", file=sys.stderr)
     sys.exit(1)
 
-print("\nPASS: Release DEX contains 0 In-App MCP server/runtime/room/prefs references.")
+print("\nPASS: Release DEX contains 0 In-App MCP server/runtime/room/prefs/datastore references.")
 PY

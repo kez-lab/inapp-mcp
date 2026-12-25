@@ -18,6 +18,7 @@ enum class InAppMcpModule(
   KTOR("inapp-mcp-ktor", "inapp-mcp-ktor-no-op"),
   ROOM("inapp-mcp-room", "inapp-mcp-room-no-op"),
   PREFS("inapp-mcp-prefs", "inapp-mcp-prefs-no-op"),
+  DATASTORE("inapp-mcp-datastore", "inapp-mcp-datastore-no-op"),
 }
 
 /**
@@ -102,6 +103,11 @@ abstract class InAppMcpExtension @Inject constructor(objects: ObjectFactory) {
   /** Enables `inapp-mcp-prefs` / `inapp-mcp-prefs-no-op` (transitively includes `core`). */
   fun prefs() {
     modules.add(InAppMcpModule.PREFS)
+  }
+
+  /** Enables `inapp-mcp-datastore` / `inapp-mcp-datastore-no-op` (transitively includes `core`). */
+  fun datastore() {
+    modules.add(InAppMcpModule.DATASTORE)
   }
 
   internal fun resolvedModules(): Set<InAppMcpModule> {

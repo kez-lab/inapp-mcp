@@ -15,7 +15,7 @@
 **inapp-mcp**는 외부 호스트 도구가 접근할 수 없는 **앱 프로세스 내부 3대 제어면**만 순수하게 열어주는 Chucker식 경량 **In-App MCP 서버** 라이브러리입니다.
 
 1. **네트워크** — **OkHttp**, **Retrofit**, **Ktor Client** 드롭인 어댑터
-2. **로컬 저장소** — **Room / SQLite** (쓰기 시 `InvalidationTracker` 자동 갱신) 및 **SharedPreferences** (민감 키 자동 마스킹)
+2. **로컬 저장소** — **Room / SQLite** (쓰기 시 `InvalidationTracker` 자동 갱신), **SharedPreferences**, **AndroidX DataStore** (Preferences·Typed 지원, 민감 키 자동 마스킹)
 3. **도메인 액션** — 자동 로그인, 피처 플래그, 메모리 상태용 커스텀 `tool(...)` DSL
 
 약 10 MB에 달하는 Ktor Server 의존성 트리를 끌어오지 않고, `:inapp-mcp-core`가 **76.7 KB 무의존성 루프백 HTTP/1.1 서버**(`127.0.0.1`)를 직접 띄웁니다. `release` 빌드에서는 `*-no-op` 아티팩트가 자동 치환되어 배포 APK DEX에 MCP 서버 코드가 **0바이트**만 남습니다.
@@ -33,6 +33,7 @@
   - **Ktor Client**: `HttpClient { installInAppMcp(mcp) }`가 `Send` 훅에서 논블로킹 코루틴 `delay(...)`와 합성 응답을 반환하며, 코루틴 중단 기반 hold/release 중 취소 시 대기 등록을 제거.
   - **Room / SQLite**: `registerRoomDatabase` / `registerSqliteDatabase`로 테이블 스키마 조회(`db_list_tables`), 안전한 읽기 쿼리(`db_query`), 옵트인 쓰기(`db_execute` + Room `InvalidationTracker` 자동 갱신) 제공.
   - **SharedPreferences**: `registerSharedPreferences`로 플래그 조회·수정 시 `*token*`, `*secret*`, `*password*`, `*auth*`, `*cookie*`, `*session*` 키 값을 자동 마스킹.
+  - **AndroidX DataStore**: `registerPreferencesDataStore` / `registerTypedDataStore`로 Preferences(`string`, `int`, `long`, `float`, `double`, `boolean`, `stringSet`, `byteArray`) 및 Typed/Proto DataStore를 민감 키 자동 마스킹·타임아웃 가드와 함께 조회·수정하고, `Flow` / Compose UI에 즉시 반영.
 - **재설치 생존 + Logcat 안내 배너**: 앱을 재빌드해도 Stateless로 즉시 재연결되며, 시작 시 Logcat(`I/InAppMcp`)에 바인딩 포트, `instanceId`, 바로 복사할 `adb forward` 명령을 1줄로 출력합니다.
 
 ## 컨텍스트 절약: `COMPACT` MCP vs Zero-Context CLI
@@ -55,6 +56,7 @@
 | `inapp-mcp-ktor` | `inapp-mcp-ktor-no-op` | `10.1 KB` | Ktor Client 3.x용 `McpKtorPlugin` 및 `HttpClientConfig.installInAppMcp(mcp)` |
 | `inapp-mcp-room` | `inapp-mcp-room-no-op` | `31.5 KB` | `registerRoomDatabase`, `registerSupportSqliteDatabase`, `registerSqliteDatabase` (`db_*` 툴) |
 | `inapp-mcp-prefs` | `inapp-mcp-prefs-no-op` | `21.2 KB` | `registerSharedPreferences` (`prefs_*` 툴, 민감 키 자동 마스킹) |
+| `inapp-mcp-datastore` | `inapp-mcp-datastore-no-op` | `65.9 KB` | `registerPreferencesDataStore` · `registerTypedDataStore` (`datastore_*` 툴, 민감 키 마스킹·`Flow` 즉시 반영) |
 | `inapp-mcp-gradle-plugin` | *(`*-no-op` 자동 주입)* | `Gradle Plugin` | `io.github.kez-lab.inapp-mcp` — 모든 Android `buildType`에 실구현 / `*-no-op` 자동 연결 |
 
 ## 빠른 시작
@@ -82,6 +84,7 @@ inAppMcp {
   ktor()
   room()
   prefs()
+  datastore()
 }
 ```
 
@@ -102,6 +105,9 @@ dependencies {
 
   debugImplementation("io.github.kez-lab:inapp-mcp-prefs:0.2.0")
   releaseImplementation("io.github.kez-lab:inapp-mcp-prefs-no-op:0.2.0")
+
+  debugImplementation("io.github.kez-lab:inapp-mcp-datastore:0.2.0")
+  releaseImplementation("io.github.kez-lab:inapp-mcp-datastore-no-op:0.2.0")
 }
 ```
 
@@ -139,6 +145,7 @@ mcp.registerRoomDatabase("app-db", appDatabase) {
   redactedColumns = setOf("password_hash")
 }
 mcp.registerSharedPreferences(context = this, prefsName = "app_flags")
+mcp.registerPreferencesDataStore("user_settings", userSettingsDataStore)
 ```
 
 ### 3. Zero-Context CLI 또는 MCP로 연결
@@ -197,14 +204,15 @@ curl -sf -X POST http://127.0.0.1:8787/actions/api_release_held -H 'Content-Type
 | `core` / `okhttp` / `retrofit` / `ktor` | `api_list_endpoints`, `api_set_mock`, `api_list_held`, `api_release_held`, `api_clear_mocks`, `api_list_mocks`, `api_get_logs`, `api_clear_logs` | 혼합 | Retrofit 엔드포인트 조회, 런타임 모킹(`statusCode`, `body`, `delayMs`, `times`, `hold`, `timeoutMs`), held 응답 조회·해제, 네트워크 로그 조회 |
 | `room` | `db_list_databases`, `db_list_tables`, `db_query`, `db_execute` | 혼합 | 테이블·DDL 스키마 조회, 읽기 전용 SQL 쿼리, 옵트인 쓰기 + Room `InvalidationTracker` 자동 갱신 |
 | `prefs` | `prefs_list_files`, `prefs_get_all`, `prefs_set`, `prefs_remove` | 혼합 | 민감 키 자동 마스킹 조회, 타입별 쓰기(`string/int/long/float/boolean`), 가드된 `clearAll` |
+| `datastore` | `datastore_list_stores`, `datastore_get_all`, `datastore_set`, `datastore_remove` | 혼합 | Preferences·Typed DataStore 민감 키 자동 마스킹 조회, 타입별 쓰기(`stringSet`/`byteArray` 포함), 가드된 `clearAll`, `Flow` 즉시 반영 |
 
 ## 보안과 안전장치
 
 1. **루프백 전용 바인딩(`127.0.0.1`)**: `0.0.0.0`을 열지 않아 같은 Wi-Fi 망 외부 기기에서 접근 불가.
 2. **브라우저 `Origin` 헤더 차단(`403 Forbidden`)**: `/health`, `/mcp`, `/actions/*` 전 경로에 일괄 적용해 DNS Rebinding·CSRF 차단.
-3. **SQL · Prefs 기본 안전장치**:
+3. **SQL · Prefs · DataStore 기본 안전장치**:
    - `inapp-mcp-room`: 기본 **`allowWrite = false`**, **`allowDdl = false`**, 멀티 스테이트먼트(`;`) 차단, `redactedTables` 접근 차단, `redactedColumns` 값 마스킹.
-   - `inapp-mcp-prefs`: `token`, `secret`, `password`, `auth`, `cookie`, `session`, `api_key` 포함 키 자동 마스킹, `clearAll` 기본 비활성화.
+   - `inapp-mcp-prefs` · `inapp-mcp-datastore`: `token`, `secret`, `password`, `auth`, `cookie`, `session`, `api_key` 포함 키 자동 마스킹, `clearAll` 기본 비활성화 (DataStore는 `operationTimeoutMs` 및 Typed Store 중첩 맵 재귀 마스킹 포함).
 4. **`instanceId` 검증과 `executionGuard`**: `FULL`/`COMPACT` MCP 호출과 `POST /actions/{name}` 모두에 동일하게 적용.
 5. **Release DEX 0바이트 검증**: [`scripts/verify-release-dex.sh`](scripts/verify-release-dex.sh)로 릴리스 APK 무유출 자동 검증.
 

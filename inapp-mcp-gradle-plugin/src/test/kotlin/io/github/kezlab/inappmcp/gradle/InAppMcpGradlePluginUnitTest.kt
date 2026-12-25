@@ -60,6 +60,7 @@ class InAppMcpGradlePluginUnitTest {
       ext.jvmEnabled.set(false)
       ext.retrofit()
       ext.ktor()
+      ext.datastore()
       ext.version.set("0.2.0")
     }
 
@@ -72,6 +73,7 @@ class InAppMcpGradlePluginUnitTest {
       setOf(
         "io.github.kez-lab:inapp-mcp-retrofit-no-op:0.2.0",
         "io.github.kez-lab:inapp-mcp-ktor-no-op:0.2.0",
+        "io.github.kez-lab:inapp-mcp-datastore-no-op:0.2.0",
       ),
       coords,
     )

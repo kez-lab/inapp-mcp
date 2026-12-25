@@ -4,10 +4,17 @@ import android.app.Application
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
 import io.github.kezlab.inappmcp.InAppMcp
 import io.github.kezlab.inappmcp.InAppMcpServer
 import io.github.kezlab.inappmcp.ToolExposureMode
 import io.github.kezlab.inappmcp.ToolResult
+import io.github.kezlab.inappmcp.datastore.registerPreferencesDataStore
 import io.github.kezlab.inappmcp.ktor.installInAppMcp
 import io.github.kezlab.inappmcp.okhttp.addInAppMcp
 import io.github.kezlab.inappmcp.prefs.registerSharedPreferences
@@ -15,7 +22,11 @@ import io.github.kezlab.inappmcp.retrofit.createWithInAppMcp
 import io.github.kezlab.inappmcp.room.registerSqliteDatabase
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.cio.CIO
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
 import okhttp3.ResponseBody
 import retrofit2.Call
@@ -57,7 +68,12 @@ class SampleOrdersDbHelper(context: Context) : SQLiteOpenHelper(context, "sample
   }
 }
 
+private val Context.sampleSettingsDataStore: DataStore<Preferences> by preferencesDataStore(
+  name = "sample_settings",
+)
+
 class SampleApplication : Application() {
+  private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
   val currentRole = MutableStateFlow("LOGGED_OUT")
   val localOrderCount = MutableStateFlow(0)
 
@@ -144,6 +160,24 @@ class SampleApplication : Application() {
     mcpServer.registerSharedPreferences(
       name = "app_flags",
       preferences = flagsPrefs,
+    )
+
+    appScope.launch {
+      sampleSettingsDataStore.edit { prefs ->
+        val themeKey = stringPreferencesKey("theme")
+        val darkModeKey = booleanPreferencesKey("dark_mode")
+        val tokenKey = stringPreferencesKey("refresh_token")
+        if (!prefs.contains(themeKey)) {
+          prefs[themeKey] = "system"
+          prefs[darkModeKey] = false
+          prefs[tokenKey] = "demo-refresh-token-should-be-redacted"
+        }
+      }
+    }
+
+    mcpServer.registerPreferencesDataStore(
+      name = "sample_settings",
+      dataStore = sampleSettingsDataStore,
     )
   }
 }
