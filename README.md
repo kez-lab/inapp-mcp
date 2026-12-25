@@ -15,7 +15,7 @@
 **inapp-mcp** is a pure, Chucker-style **In-App MCP Server** library for Android and JVM/Kotlin apps covering the three control planes host tools cannot reach from outside the process:
 
 1. **Network** — drop-in adapters for **OkHttp**, **Retrofit**, and **Ktor Client**
-2. **Local Storage** — **Room / SQLite** (with automatic `InvalidationTracker` refresh) and **SharedPreferences** (with automatic secret redaction)
+2. **Local Storage** — **Room / SQLite** (with automatic `InvalidationTracker` refresh), **SharedPreferences**, and **AndroidX DataStore** (Preferences & Typed, with automatic secret redaction)
 3. **App Domain Actions** — custom `tool(...)` DSL for auto-login, feature flags, and in-memory state
 
 Instead of pulling in a ~10 MB Ktor Server dependency tree, `:inapp-mcp-core` runs a **76.7 KB zero-dependency loopback HTTP/1.1 server** (`127.0.0.1`) with matching `*-no-op` release artifacts so your `release` APK ships **0 bytes** of MCP server code.
@@ -33,6 +33,7 @@ Instead of pulling in a ~10 MB Ktor Server dependency tree, `:inapp-mcp-core` ru
   - **Ktor Client**: `HttpClient { installInAppMcp(mcp) }` intercepts via the `Send` hook with non-blocking coroutine `delay(...)` and suspend-based hold/release that removes the hold on coroutine cancellation.
   - **Room / SQLite**: `registerRoomDatabase` / `registerSqliteDatabase` exposes schema inspection (`db_list_tables`), read-only `db_query`, and opt-in `db_execute` that triggers Room's `InvalidationTracker` so Compose/Flow UI refreshes immediately.
   - **SharedPreferences**: `registerSharedPreferences` inspects and updates typed flags while automatically redacting keys matching `*token*`, `*secret*`, `*password*`, `*auth*`, `*cookie*`, `*session*`.
+  - **AndroidX DataStore**: `registerPreferencesDataStore` and `registerTypedDataStore` inspect and update Preferences (`string`, `int`, `long`, `float`, `double`, `boolean`, `stringSet`, `byteArray`) and Typed/Proto DataStores with automatic secret redaction, bounded coroutine timeouts, and immediate `Flow` / Compose updates.
 - **Stateless across reinstalls + automatic Logcat banner**: Rebuilding or `am force-stop` restarting your app never breaks an active agent session, and startup logs the bound port, `instanceId`, and copy-paste `adb forward` command directly to Logcat (`I/InAppMcp`).
 
 ## Context efficiency: `COMPACT` MCP vs Zero-Context CLI
@@ -55,6 +56,7 @@ Exposing 20+ tools in MCP `tools/list` consumes ~2,500–4,000 tokens on every t
 | `inapp-mcp-ktor` | `inapp-mcp-ktor-no-op` | `10.1 KB` | `McpKtorPlugin` & `HttpClientConfig.installInAppMcp(mcp)` for Ktor Client 3.x |
 | `inapp-mcp-room` | `inapp-mcp-room-no-op` | `31.5 KB` | `registerRoomDatabase`, `registerSupportSqliteDatabase`, `registerSqliteDatabase` (`db_*` tools) |
 | `inapp-mcp-prefs` | `inapp-mcp-prefs-no-op` | `21.2 KB` | `registerSharedPreferences` (`prefs_*` tools with automatic sensitive-key redaction) |
+| `inapp-mcp-datastore` | `inapp-mcp-datastore-no-op` | `65.9 KB` | `registerPreferencesDataStore` & `registerTypedDataStore` (`datastore_*` tools with secret redaction and live `Flow` updates) |
 | `inapp-mcp-gradle-plugin` | *(auto-wires `*-no-op`)* | `Gradle Plugin` | Plugin `io.github.kez-lab.inapp-mcp` — auto-wires real vs `*-no-op` across all Android buildTypes |
 
 ## Quick start
@@ -82,6 +84,7 @@ inAppMcp {
   ktor()
   room()
   prefs()
+  datastore()
 }
 ```
 
@@ -102,6 +105,9 @@ dependencies {
 
   debugImplementation("io.github.kez-lab:inapp-mcp-prefs:0.2.0")
   releaseImplementation("io.github.kez-lab:inapp-mcp-prefs-no-op:0.2.0")
+
+  debugImplementation("io.github.kez-lab:inapp-mcp-datastore:0.2.0")
+  releaseImplementation("io.github.kez-lab:inapp-mcp-datastore-no-op:0.2.0")
 }
 ```
 
@@ -139,6 +145,7 @@ mcp.registerRoomDatabase("app-db", appDatabase) {
   redactedColumns = setOf("password_hash")
 }
 mcp.registerSharedPreferences(context = this, prefsName = "app_flags")
+mcp.registerPreferencesDataStore("user_settings", userSettingsDataStore)
 ```
 
 ### 3. Connect via Zero-Context CLI or MCP
@@ -197,14 +204,15 @@ Hold rules:
 | `core` / `okhttp` / `retrofit` / `ktor` | `api_list_endpoints`, `api_set_mock`, `api_list_held`, `api_release_held`, `api_clear_mocks`, `api_list_mocks`, `api_get_logs`, `api_clear_logs` | Mixed | Retrofit endpoint discovery, runtime mocking (`statusCode`, `body`, `delayMs`, `times`, `hold`, `timeoutMs`), held-response list/release, and captured network logs |
 | `room` | `db_list_databases`, `db_list_tables`, `db_query`, `db_execute` | Mixed | Table/DDL discovery, safe read-only SQL queries, and opt-in writes with automatic Room `InvalidationTracker` refresh |
 | `prefs` | `prefs_list_files`, `prefs_get_all`, `prefs_set`, `prefs_remove` | Mixed | SharedPreferences inspection with automatic secret redaction, typed writes, and guarded `clearAll` |
+| `datastore` | `datastore_list_stores`, `datastore_get_all`, `datastore_set`, `datastore_remove` | Mixed | Preferences & Typed DataStore inspection with automatic secret redaction, typed writes (`stringSet`/`byteArray` included), guarded `clearAll`, and immediate `Flow` refresh |
 
 ## Security & guardrails
 
 1. **Loopback-only (`127.0.0.1`)**: Never binds to `0.0.0.0`; unreachable from other devices on the same Wi-Fi network.
 2. **Browser `Origin` header rejection (`403 Forbidden`)**: Enforced across `/health`, `/mcp`, and `/actions/*` to block DNS rebinding / CSRF from browser tabs.
-3. **SQL & Prefs safety defaults**:
+3. **SQL, Prefs & DataStore safety defaults**:
    - `inapp-mcp-room` defaults to **`allowWrite = false`**, **`allowDdl = false`**, blocks multi-statement SQL injection (`;`), blocks `redactedTables`, and masks `redactedColumns`.
-   - `inapp-mcp-prefs` automatically masks keys matching `token`, `secret`, `password`, `auth`, `cookie`, `session`, `api_key`, and disables `clearAll` by default.
+   - `inapp-mcp-prefs` & `inapp-mcp-datastore` automatically mask keys matching `token`, `secret`, `password`, `auth`, `cookie`, `session`, `api_key`, and disable `clearAll` by default (DataStore also enforces `operationTimeoutMs` and recursive nested-map redaction for typed stores).
 4. **Process `instanceId` & `executionGuard`**: Optional `requireInstanceId = true` and `executionGuard` apply consistently to both `FULL` / `COMPACT` MCP calls and `POST /actions/{name}`.
 5. **Zero release DEX footprint**: Verified automatically on `:sample-android` by [`scripts/verify-release-dex.sh`](scripts/verify-release-dex.sh).
 

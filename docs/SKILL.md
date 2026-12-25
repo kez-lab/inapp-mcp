@@ -1,6 +1,6 @@
 ---
 name: inapp-mcp
-description: Control and inspect a running Android debug app (API mocks, Retrofit/OkHttp/Ktor logs, Room/SQLite queries, SharedPreferences flags, and custom app actions) via its local In-App MCP HTTP /actions endpoint with zero idle MCP context overhead.
+description: Control and inspect a running Android debug app (API mocks, Retrofit/OkHttp/Ktor logs, Room/SQLite queries, SharedPreferences & DataStore flags, and custom app actions) via its local In-App MCP HTTP /actions endpoint with zero idle MCP context overhead.
 ---
 
 # In-App MCP (Zero-Context CLI Skill)
@@ -19,7 +19,7 @@ curl -sf http://127.0.0.1:8787/health | jq .
 
 ## 2. Discover Actions On Demand
 
-List compact action summaries (or filter by namespace `api`, `db`, `prefs`, `mcp`, `auth`):
+List compact action summaries (or filter by namespace `api`, `db`, `prefs`, `datastore`, `mcp`, `auth`):
 
 ```bash
 # Compact list of all actions (minimal tokens)
@@ -111,6 +111,27 @@ curl -sf -X POST http://127.0.0.1:8787/actions/prefs_get_all -d '{}' | jq '.resu
 curl -sf -X POST http://127.0.0.1:8787/actions/prefs_set \
   -H 'Content-Type: application/json' \
   -d '{"key":"onboarding_done","value":"true","type":"boolean"}' | jq .
+```
+
+### AndroidX DataStore (`datastore_*`)
+
+```bash
+# List registered Preferences / Typed DataStores
+curl -sf -X POST http://127.0.0.1:8787/actions/datastore_list_stores -d '{}' | jq '.result'
+
+# Read all entries (sensitive keys like *token*, *secret*, *password* are automatically redacted)
+curl -sf -X POST http://127.0.0.1:8787/actions/datastore_get_all -d '{}' | jq '.result.entries'
+
+# Write a typed value (string, int, long, float, double, boolean, stringSet, byteArray)
+# Updates emit immediately to active DataStore Flow / Compose collectors
+curl -sf -X POST http://127.0.0.1:8787/actions/datastore_set \
+  -H 'Content-Type: application/json' \
+  -d '{"key":"dark_mode","value":"true","type":"boolean"}' | jq .
+
+# Remove a single key
+curl -sf -X POST http://127.0.0.1:8787/actions/datastore_remove \
+  -H 'Content-Type: application/json' \
+  -d '{"key":"dark_mode"}' | jq .
 ```
 
 ## 4. Safety Rules

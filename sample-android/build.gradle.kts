@@ -38,6 +38,7 @@ dependencies {
   implementation(libs.androidx.compose.ui)
   implementation(libs.androidx.compose.material3)
   implementation(libs.ktor.client.cio)
+  implementation(libs.androidx.datastore.preferences)
 
   // Chucker-style drop-in: zero src/debug vs src/release boilerplate, zero bytes in release DEX
   debugImplementation(project(":inapp-mcp-retrofit"))
@@ -51,4 +52,7 @@ dependencies {
 
   debugImplementation(project(":inapp-mcp-prefs"))
   releaseImplementation(project(":inapp-mcp-prefs-no-op"))
+
+  debugImplementation(project(":inapp-mcp-datastore"))
+  releaseImplementation(project(":inapp-mcp-datastore-no-op"))
 }
