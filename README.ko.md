@@ -1,44 +1,87 @@
 <p align="center">
-  <img src="docs/assets/banner.svg" width="100%" alt="inapp-mcp — OkHttp, Retrofit, Ktor Client, Room, SharedPreferences용 순수 In-App MCP 서버 라이브러리">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/banner-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="docs/assets/banner-light.svg">
+    <img src="docs/assets/banner-dark.svg" width="100%" alt="inapp-mcp — Android 및 JVM 앱용 순수 In-App MCP 및 HTTP /actions 서버 라이브러리">
+  </picture>
 </p>
 
 <p align="center">
-  <a href="https://central.sonatype.com/artifact/io.github.kez-lab/inapp-mcp-core"><img src="https://img.shields.io/maven-central/v/io.github.kez-lab/inapp-mcp-core?label=Maven%20Central" alt="Maven Central"></a>
+  <a href="https://central.sonatype.com/artifact/io.github.kez-lab/inapp-mcp-core"><img src="https://img.shields.io/maven-central/v/io.github.kez-lab/inapp-mcp-core?label=Maven%20Central&color=15803D" alt="Maven Central"></a>
+  <a href="https://github.com/kez-lab/inapp-mcp/actions/workflows/ci.yml"><img src="https://github.com/kez-lab/inapp-mcp/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <img src="https://img.shields.io/badge/Release%20DEX-0%20bytes-3DDC84" alt="Release DEX 0 bytes">
+  <img src="https://img.shields.io/badge/MCP-2025--11--25%20HTTP-0369A1" alt="MCP 2025-11-25 Streamable HTTP">
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache%202.0-blue.svg" alt="Apache 2.0"></a>
 </p>
 
 <p align="center">
   <a href="README.md">English</a> &nbsp;·&nbsp; <strong>한국어</strong>
-  &nbsp; / &nbsp; <a href="#모듈-구성">모듈 구성</a> &nbsp;·&nbsp; <a href="#컨텍스트-절약-compact-mcp-vs-zero-context-cli">컨텍스트 절약</a> &nbsp;·&nbsp; <a href="#빠른-시작">빠른 시작</a> &nbsp;·&nbsp; <a href="#기본-제공-툴">기본 툴</a> &nbsp;·&nbsp; <a href="#보안과-안전장치">안전장치</a> &nbsp;·&nbsp; <a href="#검증하기">검증하기</a>
+  <br>
+  <a href="#동작-데모">데모</a> &nbsp;·&nbsp;
+  <a href="#아키텍처">아키텍처</a> &nbsp;·&nbsp;
+  <a href="#컨텍스트-절약-compact-mcp-vs-zero-context-cli">컨텍스트 절약</a> &nbsp;·&nbsp;
+  <a href="#빠른-시작">빠른 시작</a> &nbsp;·&nbsp;
+  <a href="#보류-목-응답-hold--release">Hold &amp; Release</a> &nbsp;·&nbsp;
+  <a href="#모듈-구성">모듈 구성</a> &nbsp;·&nbsp;
+  <a href="#기본-제공-툴">기본 툴</a> &nbsp;·&nbsp;
+  <a href="#보안과-안전장치">안전장치</a>
 </p>
 
-**inapp-mcp**는 외부 호스트 도구가 접근할 수 없는 **앱 프로세스 내부 3대 제어면**만 순수하게 열어주는 Chucker식 경량 **In-App MCP 서버** 라이브러리입니다.
+<br>
 
-1. **네트워크** — **OkHttp**, **Retrofit**, **Ktor Client** 드롭인 어댑터
-2. **로컬 저장소** — **Room / SQLite** (쓰기 시 `InvalidationTracker` 자동 갱신), **SharedPreferences**, **AndroidX DataStore** (Preferences·Typed 지원, 민감 키 자동 마스킹)
-3. **도메인 액션** — 자동 로그인, 피처 플래그, 메모리 상태용 커스텀 `tool(...)` DSL
+**inapp-mcp**는 외부 호스트 도구가 접근할 수 없는 **앱 프로세스 내부 3대 제어면(네트워크 · 로컬 저장소 · 도메인 액션)**을 AI 코딩 에이전트에게 순수하게 열어주는 Chucker식 경량 **In-App MCP & HTTP `/actions` 서버** 라이브러리입니다.
 
-약 10 MB에 달하는 Ktor Server 의존성 트리를 끌어오지 않고, `:inapp-mcp-core`가 **76.7 KB 무의존성 루프백 HTTP/1.1 서버**(`127.0.0.1`)를 직접 띄웁니다. `release` 빌드에서는 `*-no-op` 아티팩트가 자동 치환되어 배포 APK DEX에 MCP 서버 코드가 **0바이트**만 남습니다.
+약 10 MB에 달하는 Ktor Server 의존성 트리를 끌어오지 않고, `:inapp-mcp-core`가 **`76.7 KB` (`0.2.0`) 무의존성 `java.net.ServerSocket` 루프백 서버**(`127.0.0.1`)를 직접 띄웁니다. `release` 및 기타 빌드 타입에서는 Gradle 플러그인이 `*-no-op` 아티팩트로 자동 치환해 배포 APK DEX에 MCP 서버 코드가 **`0바이트`**만 남습니다.
 
 > 관련 자료: [블로그 제작 기록](https://kez-lab.org/posts/android-inapp-mcp-server-agent-testing/) &nbsp;·&nbsp; [Jetpack Compose 데모 샘플 앱](https://github.com/kez-lab/android-inapp-mcp-sample) &nbsp;·&nbsp; [Zero-Context 에이전트 스킬 (`docs/SKILL.md`)](docs/SKILL.md)
 
-## 특징
+---
 
-- **외부 서버 의존성 0개 (`76.7 KB` 코어 JAR)**: 순수 `java.net.ServerSocket` + 내장 RFC 8259 JSON 파서로 MCP `2025-11-25` Stateless Streamable HTTP를 직접 구현했습니다. Ktor Server, `kotlinx-serialization`, Kotlin 메타데이터 버전 충돌이 발생하지 않습니다.
-- **MCP 컨텍스트 폭탄 해결**: 툴이 20개 이상 늘어나도 상시 컨텍스트를 ~250토큰으로 고정하는 **`ToolExposureMode.COMPACT` (2-tool 모드)**와, MCP 상시 등록 없이 `curl` + `jq`로 호출하는 **Zero-Context CLI (`/actions` + [`docs/SKILL.md`](docs/SKILL.md))**를 동시에 지원합니다.
-- **Chucker식 `*-no-op` 치환**: `debugImplementation`과 `releaseImplementation`만 선언하면 `src/debug` / `src/release` 분기 보일러플레이트 없이 `src/main` 코드를 그대로 씁니다.
-- **네트워크 + 로컬 저장소 어댑터**:
-  - **OkHttp**: `addInAppMcp(mcp)` 한 줄로 런타임 상태 코드, 응답 본문, 헤더, 지연(`delayMs`), 1회성 장애(`times`) 모킹, hold/release 응답 전달 제어, 로그 기록. 대기 중 `Call.cancel()`·스레드 인터럽트·기한을 감지합니다.
-  - **Retrofit**: `retrofit.createWithInAppMcp<MyApi>(mcp)`가 `@GET`/`@POST`/`@Path`/`@Query`/`@Body`를 스캔해 `api_list_endpoints`로 자동 공개하고 OkHttp 어댑터를 통해 held 응답과 호출 취소를 지원.
-  - **Ktor Client**: `HttpClient { installInAppMcp(mcp) }`가 `Send` 훅에서 논블로킹 코루틴 `delay(...)`와 합성 응답을 반환하며, 코루틴 중단 기반 hold/release 중 취소 시 대기 등록을 제거.
-  - **Room / SQLite**: `registerRoomDatabase` / `registerSqliteDatabase`로 테이블 스키마 조회(`db_list_tables`), 안전한 읽기 쿼리(`db_query`), 옵트인 쓰기(`db_execute` + Room `InvalidationTracker` 자동 갱신) 제공.
-  - **SharedPreferences**: `registerSharedPreferences`로 플래그 조회·수정 시 `*token*`, `*secret*`, `*password*`, `*auth*`, `*cookie*`, `*session*` 키 값을 자동 마스킹.
-  - **AndroidX DataStore**: `registerPreferencesDataStore` / `registerTypedDataStore`로 Preferences(`string`, `int`, `long`, `float`, `double`, `boolean`, `stringSet`, `byteArray`) 및 Typed/Proto DataStore를 민감 키 자동 마스킹·타임아웃 가드와 함께 조회·수정하고, `Flow` / Compose UI에 즉시 반영.
-- **재설치 생존 + Logcat 안내 배너**: 앱을 재빌드해도 Stateless로 즉시 재연결되며, 시작 시 Logcat(`I/InAppMcp`)에 바인딩 포트, `instanceId`, 바로 복사할 `adb forward` 명령을 1줄로 출력합니다.
+## 동작 데모
+
+<p align="center">
+  <img src="docs/assets/demo.gif" width="96%" alt="inapp-mcp Android 에뮬레이터 실구동 데모: VIP 자동 로그인, Room SQLite 행 삽입 및 UI 즉시 갱신, HTTP 500 장애 모킹, HTTP 200 복구">
+</p>
+
+<p align="center">
+  <sub>실제 Android 디버그 에뮬레이터를 <code>POST /actions/*</code>로 제어하는 과정 — <code>auth_auto_login</code> → <code>db_execute</code> (Compose UI 즉시 갱신) → <code>api_set_mock (500)</code> → <code>api_set_mock (200)</code>.</sub>
+</p>
+
+---
+
+## 아키텍처
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/architecture-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="docs/assets/architecture-light.svg">
+    <img src="docs/assets/architecture-dark.svg" width="100%" alt="inapp-mcp 아키텍처: 호스트 AI 에이전트가 adb forward를 거쳐 디버그 앱 루프백 서버의 네트워크, 로컬 저장소, 도메인 액션 제어면에 연결되며 릴리스 빌드는 0바이트 no-op으로 치환">
+  </picture>
+</p>
+
+### 왜 `inapp-mcp`인가요?
+
+| 특징 | 상세 내용 |
+| --- | --- |
+| **외부 서버 의존성 0개** | 순수 `java.net.ServerSocket` + 내장 RFC 8259 JSON 파서로 MCP `2025-11-25` Stateless Streamable HTTP를 직접 구현했습니다(`0.2.0` 코어 JAR `76.7 KB`). Ktor Server, `kotlinx-serialization`, Kotlin 메타데이터 버전 충돌이 발생하지 않습니다. |
+| **앱 내부 3대 제어면 통합** | **네트워크**(OkHttp · Retrofit · Ktor Client 3.x 모킹, 지연, Hold & Release, 로그), **로컬 저장소**(Room/SQLite `InvalidationTracker` 자동 갱신, SharedPreferences, AndroidX DataStore Preferences·Typed/Proto `Flow` 즉시 반영 및 민감 키 마스킹), **도메인 액션**(Kotlin `tool(...)` DSL)을 한 번에 연결합니다. |
+| **Chucker식 `*-no-op` 드롭인** | `src/main`에 단 한 번만 연결하면 됩니다. `io.github.kez-lab.inapp-mcp` Gradle 플러그인이 `debug`에는 실구현을, `release`와 커스텀 `buildType`에는 `*-no-op` 스텁을 자동 연결해 배포 DEX에 **`0 B`**만 남깁니다. |
+| **MCP 컨텍스트 폭탄 해결** | 툴이 20개 이상 늘어나도 상시 컨텍스트를 ~250토큰으로 고정하는 **`ToolExposureMode.COMPACT` (2-tool 모드)**와, MCP 등록 없이 `curl` + `jq`로 호출하는 **Zero-Context CLI (`/actions` + [`docs/SKILL.md`](docs/SKILL.md), ~40토큰)**를 모두 지원합니다. |
+| **재설치 생존 + Logcat 안내** | 앱을 재빌드하거나 `am force-stop` 해도 Stateless로 즉시 재연결되며, 시작 시 Logcat(`I/InAppMcp`)에 바인딩 포트, `instanceId`, 복사 가능한 `adb forward` 명령을 1줄로 출력합니다. |
+
+---
 
 ## 컨텍스트 절약: `COMPACT` MCP vs Zero-Context CLI
 
-네트워크·DB·Prefs·커스텀 툴이 합쳐져 20개 이상이 되면 일반 MCP `tools/list`는 매 턴 2,500~4,000토큰을 고정 소모합니다. `inapp-mcp`는 같은 인앱 서버 하나로 두 가지 해법을 모두 제공합니다.
+네트워크 · DB · Prefs · 커스텀 툴이 합쳐져 20개 이상이 되면 일반 MCP `tools/list`는 매 턴 **2,500~4,000토큰**을 고정 소모합니다. `inapp-mcp`는 같은 인앱 서버 하나로 두 가지 해법을 모두 제공합니다.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/context-efficiency-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="docs/assets/context-efficiency-light.svg">
+    <img src="docs/assets/context-efficiency-dark.svg" width="100%" alt="턴당 평상시 컨텍스트 소모 비교: 일반 MCP FULL 2500~4000토큰, COMPACT 250토큰(-92%), Zero-Context CLI 40토큰(-99%)">
+  </picture>
+</p>
 
 | 연결 방식 | 평상시 컨텍스트 | 추천 환경 | 사용 방법 |
 | --- | :---: | --- | --- |
@@ -46,38 +89,27 @@
 | **MCP `COMPACT` 모드 (2-tool)** | **~250 tokens** | Cursor, Claude Desktop, MCP 전용 클라이언트 | `toolExposureMode = ToolExposureMode.COMPACT` 설정 → `inapp_discover` + `inapp_call` 딱 2개만 노출 |
 | **MCP `FULL` 모드 (기본값)** | 툴 수에 비례 | 툴 개수가 적거나 개별 스키마 직접 노출이 필요할 때 | 기본 `ToolExposureMode.FULL` |
 
-## 모듈 구성
-
-| Debug 아티팩트 | Release No-Op 아티팩트 | 크기 (`0.2.0`) | 역할 |
-| --- | --- | ---: | --- |
-| `inapp-mcp-core` | `inapp-mcp-core-no-op` | `76.7 KB` | 무의존성 루프백 MCP + `/actions` 서버, `COMPACT` 2-tool 모드, 커스텀 `tool(...)` DSL |
-| `inapp-mcp-okhttp` | `inapp-mcp-okhttp-no-op` | `5.4 KB` | `McpOkHttpInterceptor` 및 `OkHttpClient.Builder.addInAppMcp(mcp)` |
-| `inapp-mcp-retrofit` | `inapp-mcp-retrofit-no-op` | `9.4 KB` | `RetrofitEndpointScanner` 및 `Retrofit.createWithInAppMcp<T>(mcp)` (`okhttp` 포함) |
-| `inapp-mcp-ktor` | `inapp-mcp-ktor-no-op` | `10.1 KB` | Ktor Client 3.x용 `McpKtorPlugin` 및 `HttpClientConfig.installInAppMcp(mcp)` |
-| `inapp-mcp-room` | `inapp-mcp-room-no-op` | `31.5 KB` | `registerRoomDatabase`, `registerSupportSqliteDatabase`, `registerSqliteDatabase` (`db_*` 툴) |
-| `inapp-mcp-prefs` | `inapp-mcp-prefs-no-op` | `21.2 KB` | `registerSharedPreferences` (`prefs_*` 툴, 민감 키 자동 마스킹) |
-| `inapp-mcp-datastore` | `inapp-mcp-datastore-no-op` | `65.9 KB` | `registerPreferencesDataStore` · `registerTypedDataStore` (`datastore_*` 툴, 민감 키 마스킹·`Flow` 즉시 반영) |
-| `inapp-mcp-gradle-plugin` | *(`*-no-op` 자동 주입)* | `Gradle Plugin` | `io.github.kez-lab.inapp-mcp` — 모든 Android `buildType`에 실구현 / `*-no-op` 자동 연결 |
+---
 
 ## 빠른 시작
 
-[Maven Central](https://central.sonatype.com/search?q=g%3Aio.github.kez-lab+inapp-mcp) (`mavenCentral()`)에 정식 배포되어 있습니다.
+[Maven Central](https://central.sonatype.com/search?q=g%3Aio.github.kez-lab+inapp-mcp)에 배포되어 있습니다(`mavenCentral()`).
 
 ### 1. 의존성 추가
 
-#### 방법 A: Gradle Plugin 사용 (권장 — `*-no-op` 수동 짝 맞추기 불필요)
+#### 방법 A: Gradle 플러그인 (권장 — `*-no-op` 수동 페어링 불필요)
 
-`debug`(또는 지정한 `enabledBuildTypes`)에는 실구현을, `release` 및 모든 커스텀 `buildType`(`staging`, `qa`, `benchmark` 등)에는 `*-no-op`을 자동 주입합니다. 실수로 `release`를 활성화하려 하면 기본 안전장치가 빌드를 즉시 차단합니다.
+`debug`(또는 지정한 `enabledBuildTypes`)에는 실구현을, `release`와 나머지 모든 커스텀 `buildType`(`staging`, `qa`, `benchmark` 등)에는 `*-no-op`을 자동 연결합니다. `release`는 기본으로 활성화를 거부합니다.
 
 ```kotlin
-// settings.gradle.kts의 pluginManagement { repositories { mavenCentral() } } 필요
+// settings.gradle.kts: pluginManagement { repositories { mavenCentral() } } 필요
 plugins {
   id("com.android.application")
   id("io.github.kez-lab.inapp-mcp") version "<version>"
 }
 
 inAppMcp {
-  // 선택: 기본값은 setOf("debug"), 나머지 모든 buildType은 자동으로 *-no-op 주입
+  // 선택: 기본값은 setOf("debug"), 그 외 모든 buildType에는 *-no-op 자동 연결
   // enableForBuildTypes("debug", "qa")
 
   retrofit() // 또는 okhttp()
@@ -88,7 +120,8 @@ inAppMcp {
 }
 ```
 
-#### 방법 B: 수동 의존성 추가 (`debug` + `release` no-op)
+<details>
+<summary><strong>방법 B: 수동 의존성 연결 (<code>debugImplementation</code> + <code>releaseImplementation</code>)</strong></summary>
 
 ```kotlin
 dependencies {
@@ -111,19 +144,21 @@ dependencies {
 }
 ```
 
-### 2. `src/main`에 연결 (`debug` / `release` 동일 코드)
+</details>
+
+### 2. `src/main`에서 그대로 연결 (debug / release 동일 코드)
 
 ```kotlin
 val mcp = InAppMcp.start(port = 8787) {
   serverName = "my-android-app"
-  toolExposureMode = ToolExposureMode.COMPACT // MCP tools/list를 메타 툴 2개(~250토큰)로 고정
+  toolExposureMode = ToolExposureMode.COMPACT // MCP tools/list를 2개(~250토큰)로 고정
   rejectOriginHeader = true
   requireInstanceId = false
   executionGuard = { if (!isInForeground) "App is in background" else null }
 
   tool(
     name = "auth_auto_login",
-    description = "로그인 화면을 건너뛰고 member 또는 vip 계정으로 즉시 로그인합니다.",
+    description = "로그인 화면을 건너뛰고 member 또는 vip 권한으로 즉시 로그인합니다.",
     schema = { string("role", description = "member 또는 vip", required = true) },
   ) { args ->
     val role = args.requireString("role")
@@ -140,7 +175,7 @@ val ktorClient = HttpClient(CIO) { installInAppMcp(mcp) }
 
 // 로컬 저장소
 mcp.registerRoomDatabase("app-db", appDatabase) {
-  allowWrite = false // 기본 읽기 전용. true 설정 시 db_execute + Room InvalidationTracker 자동 갱신
+  allowWrite = false // 기본 읽기 전용; db_execute + Room 자동 UI 갱신이 필요하면 true
   redactedTables = setOf("auth_tokens")
   redactedColumns = setOf("password_hash")
 }
@@ -153,68 +188,104 @@ mcp.registerPreferencesDataStore("user_settings", userSettingsDataStore)
 ```sh
 adb forward tcp:8787 tcp:8787
 
-# 방법 A: Zero-Context CLI (MCP 등록 불필요, docs/SKILL.md와 함께 사용)
+# 방법 A: Zero-Context CLI (MCP 상시 등록 없이 docs/SKILL.md와 함께 사용)
 curl -sf http://127.0.0.1:8787/actions | jq .
 curl -sf -X POST http://127.0.0.1:8787/actions/db_query \
   -H 'Content-Type: application/json' \
   -d '{"sql":"SELECT * FROM orders LIMIT 10"}' | jq '.result.rows'
 
-# 방법 B: 표준 MCP (COMPACT 모드로 상시 컨텍스트 ~250토큰 고정)
+# 방법 B: 표준 MCP (COMPACT 모드로 상시 컨텍스트를 ~250토큰으로 유지)
 claude mcp add --transport http myapp http://127.0.0.1:8787/mcp
 codex mcp add myapp --url http://127.0.0.1:8787/mcp
 agy mcp add myapp http://127.0.0.1:8787/mcp
 ```
 
-## Held 응답 (Hold & Release)
+---
 
-디버그 에이전트가 매칭된 **모의 응답**을 보류하고, 독립적인 다른 요청이 세션 만료(예: 401 → 로그아웃)를 확인한 뒤 첫 응답을 원하는 순서로 전달할 수 있습니다. OkHttp, Retrofit(OkHttp 경유), Ktor Client 3.x에서 동작합니다. 실서버 응답 가로채기, 원본 요청 재전송, 임의의 성공 응답 생성은 하지 않습니다.
+## 보류 목 응답 (Hold & Release)
+
+재현하기 까다로운 동시성·레이스 컨디션을 결정적으로 검증할 수 있습니다. 일치한 목 응답(`요청 A`)을 잠시 보류한 뒤, 다른 요청(`요청 B`)이 `401` 세션 만료와 로그아웃을 먼저 트리거하도록 두고, 이후 `요청 A`를 해제해 **로그아웃 뒤에 도착한 지연(stale) 응답 방어 로직**을 테스트합니다.
+
+**OkHttp**, **Retrofit**(OkHttp 경유), **Ktor Client 3.x**에서 동작하며 **목(mock) 응답만** 제어합니다. 실제 서버 응답을 가로채거나 재전송하지 않으며, 취소·만료 시 임의의 성공 응답을 만들어 내지도 않습니다.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/hold-release-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="docs/assets/hold-release-light.svg">
+    <img src="docs/assets/hold-release-dark.svg" width="100%" alt="Hold & Release 시퀀스 다이어그램: 요청 A를 보류하고 요청 B가 HTTP 401로 로그아웃을 트리거한 뒤 요청 A의 지연 HTTP 200 응답을 해제">
+  </picture>
+</p>
 
 ```sh
-# 1. A 포착: 해제할 때까지 GET /api/v1/orders 모의 응답 보류 (times 기본 1, timeoutMs 기본 30000)
+# 1. 요청 A 보류 등록: 해제할 때까지 GET /api/v1/orders 보류 (times 기본값 1, timeoutMs 기본값 30000)
 curl -sf -X POST http://127.0.0.1:8787/actions/api_set_mock -H 'Content-Type: application/json' \
   -d '{"method":"GET","path":"/api/v1/orders","statusCode":200,"body":"{\"id\":\"OLD-42\"}","hold":true,"times":1,"timeoutMs":30000}'
 
-# 2. 앱에서 요청 A 시작 후 holdId 조회 (path는 마스킹, 본문·헤더·전체 URL은 제외)
+# 2. 앱에서 요청 A를 시작하고 holdId를 조회 (path는 마스킹되며 body/headers/URL은 제외)
 curl -sf -X POST http://127.0.0.1:8787/actions/api_list_held -d '{}'
 
-# 3. A 포착 후에만 같은 경로에 B 등록 (규칙만 교체, A의 보류 복사본은 유지)
+# 3. A가 보류된 뒤에 같은 경로에 B용 401 목 등록 (이미 보류된 A의 복사본에는 영향 없음)
 curl -sf -X POST http://127.0.0.1:8787/actions/api_set_mock -H 'Content-Type: application/json' \
   -d '{"method":"GET","path":"/api/v1/orders","statusCode":401,"times":1}'
 
-# 4. A 해제 (생략한 필드는 포착 시점 값 유지)
+# 4. A 해제 (생략한 필드는 보류 시점 값을 유지)
 curl -sf -X POST http://127.0.0.1:8787/actions/api_release_held -H 'Content-Type: application/json' \
   -d '{"holdId":"<A holdId>","statusCode":200,"body":"{\"id\":\"OLD-42\"}"}'
 ```
 
-동작 규칙:
+<details>
+<summary><strong>보류(Hold) 규칙 및 엣지 케이스 보장 사항</strong></summary>
 
-- `hold` 기본값은 `false`. `hold=true`면 `times` 기본값은 `1`, `timeoutMs` 기본값은 `30000`(허용 `1..60000`)입니다. 양수 `delayMs`는 `hold=true`와 함께 쓸 수 없습니다.
-- 서버당 동시 보류는 1건입니다. 두 번째 보류는 규칙을 소비하지 않고 명시적으로 실패하며, 다른 일반 요청과 모킹은 계속 진행됩니다. A가 대기하는 동안 B가 시작될 수 있도록 클라이언트의 호스트별 동시성(OkHttp 기본 5)과 호출 타임아웃을 확인하세요. `timeoutMs`는 상한이며 진행 보장이 아닙니다.
-- 정상 `api_release_held`만 모의 응답을 전달합니다. 시간 초과는 타임아웃 오류, 경로 정리·서버 종료·클라이언트 취소/인터럽트는 응답 없이 취소로 끝납니다.
-- `api_list_held`는 `holdId`, `method`, 마스킹한 `path`, `elapsedMs`, `remainingMs`만 반환합니다. `api_release_held` 입력 검증 오류는 대기를 유지하며, 중복·만료·취소·미존재 ID는 명시적 오류를 반환합니다.
-- `api_clear_mocks`는 기존 경로 선택 의미를 유지하면서 소진된 1회성 규칙의 대기 건까지 취소하고 `clearedRules` / `cancelledHolds`를 반환합니다.
-- `FULL`, `COMPACT`(`inapp_discover` / `inapp_call`), `/actions`는 동일한 권한 검사(`instanceId`, `executionGuard`)와 입력 검증을 거칩니다.
+- `hold` 기본값은 `false`입니다. `hold=true`일 때 `times` 기본값은 `1`, `timeoutMs` 기본값은 `30000`(허용 `1..60000`)이며, 양수 `delayMs`와 함께 쓸 수 없습니다.
+- **서버당 동시 보류 1건**: 두 번째 보류 요청은 규칙을 소비하지 않고 명시적으로 실패하며, 무관한 요청과 일반 목은 계속 진행됩니다. A가 보류된 동안 B가 시작되려면 클라이언트의 호스트당 동시 요청 수가 1보다 커야 하고(OkHttp 기본값 5), 호출 타임아웃도 확인해야 합니다. `timeoutMs`는 진행 보장이 아니라 상한입니다.
+- **명시적 해제 전용**: 보류 응답은 오직 `api_release_held`로만 전달됩니다. 시간 초과는 타임아웃 예외를 발생시키며, 경로 초기화·서버 종료·클라이언트 취소(`Call.cancel()`, 스레드 인터럽트, 코루틴 취소)는 응답을 전달하지 않고 보류를 취소합니다.
+- **안전한 조회**: `api_list_held`는 `holdId`, `method`, 마스킹된 `path`, `elapsedMs`, `remainingMs`만 반환합니다. `api_release_held` 입력 검증 오류는 보류를 유지하며, 중복·만료·취소·미등록 ID 해제는 명시적 오류를 반환합니다.
+- **정리**: `api_clear_mocks`는 경로 범위를 유지한 채 일치하는 보류 응답(1회성 규칙 소진 후 대기 중인 항목 포함)도 함께 취소하고 `clearedRules` / `cancelledHolds`를 반환합니다.
+- **일관된 안전장치**: `FULL`, `COMPACT`(`inapp_discover` / `inapp_call`), `/actions` 모두 동일한 권한 검사(`instanceId`, `executionGuard`)와 입력 검증을 적용합니다.
+
+</details>
+
+---
+
+## 모듈 구성
+
+| Debug 아티팩트 | Release No-Op 아티팩트 | 크기 (`0.2.0`) | 역할 |
+| --- | --- | ---: | --- |
+| `inapp-mcp-core` | `inapp-mcp-core-no-op` | `76.7 KB` | 무의존성 루프백 MCP + `/actions` 서버, `COMPACT` 2-tool 모드, 커스텀 `tool(...)` DSL |
+| `inapp-mcp-okhttp` | `inapp-mcp-okhttp-no-op` | `5.4 KB` | `McpOkHttpInterceptor` 및 `OkHttpClient.Builder.addInAppMcp(mcp)` (Hold/Release · `Call.cancel()` 지원) |
+| `inapp-mcp-retrofit` | `inapp-mcp-retrofit-no-op` | `9.4 KB` | `RetrofitEndpointScanner` 및 `Retrofit.createWithInAppMcp<T>(mcp)` (`okhttp` 포함) |
+| `inapp-mcp-ktor` | `inapp-mcp-ktor-no-op` | `10.1 KB` | Ktor Client 3.x용 `McpKtorPlugin` 및 `HttpClientConfig.installInAppMcp(mcp)` (논블로킹 `delay` · 코루틴 Hold) |
+| `inapp-mcp-room` | `inapp-mcp-room-no-op` | `31.5 KB` | `registerRoomDatabase`, `registerSupportSqliteDatabase`, `registerSqliteDatabase` (`db_*` 툴) |
+| `inapp-mcp-prefs` | `inapp-mcp-prefs-no-op` | `21.2 KB` | `registerSharedPreferences` (`prefs_*` 툴, 민감 키 자동 마스킹) |
+| `inapp-mcp-datastore` | `inapp-mcp-datastore-no-op` | `65.9 KB` | `registerPreferencesDataStore` · `registerTypedDataStore` (`datastore_*` 툴, 민감 키 마스킹 · `Flow` 즉시 반영) |
+| `inapp-mcp-gradle-plugin` | *(`*-no-op` 자동 주입)* | `Gradle Plugin` | `io.github.kez-lab.inapp-mcp` — 모든 Android `buildType`에 실구현 / `*-no-op` 자동 연결 |
+
+---
 
 ## 기본 제공 툴
 
-| 모듈 | 툴 이름 | 읽기 전용 | 설명 |
+| 모듈 | 툴 | 읽기 전용 | 설명 |
 | --- | --- | :---: | --- |
-| `core` (`COMPACT`) | `inapp_discover`, `inapp_call` | 예 / 아니오 | `ToolExposureMode.COMPACT` 시 노출되는 2-tool Progressive Disclosure 게이트웨이 |
-| `core` | `mcp_get_server_info` | 예 | `serverName`, `instanceId`, `pid`, `port`, `toolExposureMode`, 툴/모킹 수, `webviewDevtoolsSocket` 반환 |
-| `core` / `okhttp` / `retrofit` / `ktor` | `api_list_endpoints`, `api_set_mock`, `api_list_held`, `api_release_held`, `api_clear_mocks`, `api_list_mocks`, `api_get_logs`, `api_clear_logs` | 혼합 | Retrofit 엔드포인트 조회, 런타임 모킹(`statusCode`, `body`, `delayMs`, `times`, `hold`, `timeoutMs`), held 응답 조회·해제, 네트워크 로그 조회 |
-| `room` | `db_list_databases`, `db_list_tables`, `db_query`, `db_execute` | 혼합 | 테이블·DDL 스키마 조회, 읽기 전용 SQL 쿼리, 옵트인 쓰기 + Room `InvalidationTracker` 자동 갱신 |
-| `prefs` | `prefs_list_files`, `prefs_get_all`, `prefs_set`, `prefs_remove` | 혼합 | 민감 키 자동 마스킹 조회, 타입별 쓰기(`string/int/long/float/boolean`), 가드된 `clearAll` |
-| `datastore` | `datastore_list_stores`, `datastore_get_all`, `datastore_set`, `datastore_remove` | 혼합 | Preferences·Typed DataStore 민감 키 자동 마스킹 조회, 타입별 쓰기(`stringSet`/`byteArray` 포함), 가드된 `clearAll`, `Flow` 즉시 반영 |
+| `core` (`COMPACT`) | `inapp_discover`, `inapp_call` | 예 / 아니오 | `toolExposureMode = ToolExposureMode.COMPACT` 시 노출되는 2-tool 게이트웨이 |
+| `core` | `mcp_get_server_info` | 예 | `serverName`, `instanceId`, `pid`, `port`, `toolExposureMode`, 툴/로그 수, `webviewDevtoolsSocket` 반환 |
+| `core` / `okhttp` / `retrofit` / `ktor` | `api_list_endpoints`, `api_set_mock`, `api_list_held`, `api_release_held`, `api_clear_mocks`, `api_list_mocks`, `api_get_logs`, `api_clear_logs` | 혼합 | Retrofit 엔드포인트 스캔, 런타임 목(`statusCode`, `body`, `delayMs`, `times`, `hold`, `timeoutMs`), 보류 응답 조회·해제, 네트워크 로그 |
+| `room` | `db_list_databases`, `db_list_tables`, `db_query`, `db_execute` | 혼합 | 테이블/DDL 조회, 읽기 전용 SQL 쿼리, 옵트인 쓰기 및 Room `InvalidationTracker` 자동 갱신 |
+| `prefs` | `prefs_list_files`, `prefs_get_all`, `prefs_set`, `prefs_remove` | 혼합 | 민감 키 자동 마스킹이 적용된 SharedPreferences 조회, 타입 지정 쓰기, 보호된 `clearAll` |
+| `datastore` | `datastore_list_stores`, `datastore_get_all`, `datastore_set`, `datastore_remove` | 혼합 | Preferences · Typed DataStore 조회(민감 키 자동 마스킹), 타입 지정 쓰기(`stringSet` · `byteArray` 포함), 보호된 `clearAll`, `Flow` 즉시 반영 |
+
+---
 
 ## 보안과 안전장치
 
-1. **루프백 전용 바인딩(`127.0.0.1`)**: `0.0.0.0`을 열지 않아 같은 Wi-Fi 망 외부 기기에서 접근 불가.
-2. **브라우저 `Origin` 헤더 차단(`403 Forbidden`)**: `/health`, `/mcp`, `/actions/*` 전 경로에 일괄 적용해 DNS Rebinding·CSRF 차단.
-3. **SQL · Prefs · DataStore 기본 안전장치**:
-   - `inapp-mcp-room`: 기본 **`allowWrite = false`**, **`allowDdl = false`**, 멀티 스테이트먼트(`;`) 차단, `redactedTables` 접근 차단, `redactedColumns` 값 마스킹.
-   - `inapp-mcp-prefs` · `inapp-mcp-datastore`: `token`, `secret`, `password`, `auth`, `cookie`, `session`, `api_key` 포함 키 자동 마스킹, `clearAll` 기본 비활성화 (DataStore는 `operationTimeoutMs` 및 Typed Store 중첩 맵 재귀 마스킹 포함).
-4. **`instanceId` 검증과 `executionGuard`**: `FULL`/`COMPACT` MCP 호출과 `POST /actions/{name}` 모두에 동일하게 적용.
-5. **Release DEX 0바이트 검증**: [`scripts/verify-release-dex.sh`](scripts/verify-release-dex.sh)로 릴리스 APK 무유출 자동 검증.
+1. **루프백 전용 바인딩 (`127.0.0.1`)**: `0.0.0.0`에 바인딩하지 않으므로 같은 Wi-Fi 네트워크의 다른 기기에서 접근할 수 없습니다.
+2. **브라우저 `Origin` 헤더 차단 (`403 Forbidden`)**: `/health`, `/mcp`, `/actions/*` 전역에서 브라우저 탭의 DNS 리바인딩 / CSRF 요청을 차단합니다.
+3. **SQL · Prefs · DataStore 안전 기본값**:
+   - `inapp-mcp-room`은 기본 **`allowWrite = false`**, **`allowDdl = false`**이며, 다중 SQL 문(`;`), `redactedTables` 접근을 차단하고 `redactedColumns`를 마스킹합니다.
+   - `inapp-mcp-prefs` · `inapp-mcp-datastore`는 `token`, `secret`, `password`, `auth`, `cookie`, `session`, `api_key` 포함 키를 자동 마스킹하며 `clearAll`은 기본 비활성입니다(DataStore는 `operationTimeoutMs` 및 Typed Store 중첩 맵 재귀 마스킹 포함).
+4. **프로세스 `instanceId` 및 `executionGuard`**: `requireInstanceId = true` 및 `executionGuard` 검사가 `FULL` / `COMPACT` MCP와 `POST /actions/{name}` 양쪽에 동일하게 적용됩니다.
+5. **Release DEX 0바이트 자동 검증**: [`scripts/verify-release-dex.sh`](scripts/verify-release-dex.sh)로 `:sample-android` 릴리스 APK DEX를 직접 검증합니다.
+
+---
 
 ## 검증하기
 
@@ -234,8 +305,8 @@ PASS: Release DEX contains 0 In-App MCP server/runtime/room/prefs references.
 
 ## 참고 자료
 
-- [Kez Lab: 앱 안에 MCP 서버를 띄워 AI 에이전트로 자동로그인과 API 모킹 테스트하기](https://kez-lab.org/posts/android-inapp-mcp-server-agent-testing/)
-- [GO Tech Blog: iOSアプリにMCPサーバーを組み込み、AIエージェントからデバッグ機能を操作する](https://techblog.goinc.jp/entry/2026/12/20/090000)
+- [Kez Lab 블로그: 앱 안에 MCP 서버를 띄워 AI 에이전트로 자동로그인과 API 모킹 테스트하기](https://kez-lab.org/posts/android-inapp-mcp-server-agent-testing/)
+- [GO Tech Blog (일본어): iOSアプリにMCPサーバーを組み込み、AIエージェントからデバッグ機能を操作する](https://techblog.goinc.jp/entry/2026/12/20/090000)
 - [Model Context Protocol: Transports (Streamable HTTP)](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports)
 - [Jetpack Compose 전체 데모 샘플 앱: kez-lab/android-inapp-mcp-sample](https://github.com/kez-lab/android-inapp-mcp-sample)
 

@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 326" width="1200" height="326" role="img" aria-label="Idle per-turn context comparison: Standard MCP FULL uses 2500 to 4000 tokens, inapp-mcp COMPACT uses 250 tokens (-92%), and Zero-Context CLI uses 40 tokens (-99%)">
+  <rect width="1200" height="326" rx="16" fill="#0F141A"/>
+  <rect x="0.75" y="0.75" width="1198.5" height="324.5" rx="15.25" fill="none" stroke="#263242" stroke-width="1.5"/>
+
+  <!-- Header -->
+  <text x="40" y="44" fill="#F1F5F9" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="20" font-weight="700" text-anchor="start" letter-spacing="-0.3">Idle Context Overhead per Turn (20+ App Tools)</text>
+  <text x="40" y="66" fill="#A4B2C2" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="13" font-weight="400" text-anchor="start">One in-app server supports all three modes — eliminate MCP schema bloat without giving up capabilities.</text>
+  <text x="1160" y="44" fill="#6F8094" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="11.5" font-weight="400" text-anchor="end">tokens / turn (lower is better)</text>
+
+  <!-- Gridlines -->
+  <line x1="330" y1="100" x2="330" y2="274" stroke="#263242" stroke-width="1" stroke-dasharray="3,4"/><text x="330" y="294" fill="#6F8094" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="11" font-weight="400" text-anchor="middle">0</text><line x1="488" y1="100" x2="488" y2="274" stroke="#263242" stroke-width="1" stroke-dasharray="3,4"/><text x="488" y="294" fill="#6F8094" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="11" font-weight="400" text-anchor="middle">1,000</text><line x1="645" y1="100" x2="645" y2="274" stroke="#263242" stroke-width="1" stroke-dasharray="3,4"/><text x="645" y="294" fill="#6F8094" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="11" font-weight="400" text-anchor="middle">2,000</text><line x1="802" y1="100" x2="802" y2="274" stroke="#263242" stroke-width="1" stroke-dasharray="3,4"/><text x="802" y="294" fill="#6F8094" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="11" font-weight="400" text-anchor="middle">3,000</text><line x1="960" y1="100" x2="960" y2="274" stroke="#263242" stroke-width="1" stroke-dasharray="3,4"/><text x="960" y="294" fill="#6F8094" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="11" font-weight="400" text-anchor="middle">4,000</text>
+
+  <!-- Row 1: FULL MCP -->
+  <text x="40" y="127" fill="#F1F5F9" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="14" font-weight="700" text-anchor="start">Standard MCP (FULL)</text>
+  <text x="40" y="146" fill="#6F8094" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="400" text-anchor="start">All 20+ tool schemas loaded every turn</text>
+  <rect x="330" y="114" width="630" height="32" rx="7" fill="#1C2531"/>
+  <!-- Typical 2500 solid + 2500..4000 hatched/lighter range -->
+  <rect x="330" y="114" width="630" height="32" rx="7" fill="#2D1816" stroke="#6E332B" stroke-width="1"/>
+  <rect x="330" y="114" width="394" height="32" rx="7" fill="#FF8B73" opacity="0.88"/>
+  <text x="344" y="135" fill="#FFFFFF" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="12" font-weight="700" text-anchor="start">2,500 – 4,000 tokens</text>
+  <text x="984" y="134" fill="#FF8B73" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="12.5" font-weight="700" text-anchor="start">Baseline</text>
+  <text x="984" y="150" fill="#6F8094" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="11" font-weight="400" text-anchor="start">scales with tools</text>
+
+  <!-- Row 2: COMPACT MCP -->
+  <text x="40" y="189" fill="#F1F5F9" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="14" font-weight="700" text-anchor="start">inapp-mcp COMPACT</text>
+  <text x="40" y="208" fill="#6F8094" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="400" text-anchor="start">2 meta-tools: inapp_discover + inapp_call</text>
+  <rect x="330" y="176" width="630" height="32" rx="7" fill="#1C2531"/>
+  <rect x="330" y="176" width="39" height="32" rx="7" fill="#58C4F6"/>
+  <text x="381" y="197" fill="#F1F5F9" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="12" font-weight="600" text-anchor="start">~250 tokens  (fixed cap · Cursor / Claude Desktop)</text>
+  <rect x="984" y="178" width="66" height="24" rx="6" fill="#112433" stroke="#255170" stroke-width="1"/>
+  <text x="1017" y="194" fill="#58C4F6" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="12" font-weight="700" text-anchor="middle">-92%</text>
+  <text x="1062" y="194" fill="#A4B2C2" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="400" text-anchor="start">MCP clients</text>
+
+  <!-- Row 3: Zero-Context CLI -->
+  <text x="40" y="251" fill="#B4FB7E" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="14" font-weight="700" text-anchor="start">Zero-Context CLI</text>
+  <text x="40" y="270" fill="#6F8094" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="400" text-anchor="start">docs/SKILL.md + HTTP /actions + jq</text>
+  <rect x="330" y="238" width="630" height="32" rx="7" fill="#1C2531"/>
+  <rect x="330" y="238" width="8" height="32" rx="4" fill="#B4FB7E"/>
+  <text x="350" y="259" fill="#B4FB7E" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="12" font-weight="700" text-anchor="start">~40 tokens  (zero MCP registration · Claude Code / Codex / AGY)</text>
+  <rect x="984" y="240" width="66" height="24" rx="6" fill="#18291A" stroke="#366335" stroke-width="1"/>
+  <text x="1017" y="256" fill="#B4FB7E" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="12" font-weight="700" text-anchor="middle">-99%</text>
+  <text x="1062" y="256" fill="#A4B2C2" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="400" text-anchor="start">CLI agents</text>
+</svg>

@@ -1,0 +1,76 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 466" width="1200" height="466" role="img" aria-label="Hold and Release mock response sequence diagram: hold Request A, let Request B receive 401 and log out, then release Request A with stale 200">
+  <defs>
+    <marker id="h-arr-dark" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#6E8197"/>
+    </marker>
+    <marker id="h-sky-dark" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#58C4F6"/>
+    </marker>
+    <marker id="h-coral-dark" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#FF8B73"/>
+    </marker>
+    <marker id="h-lime-dark" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#B4FB7E"/>
+    </marker>
+  </defs>
+
+  <rect width="1200" height="466" rx="16" fill="#0F141A"/>
+  <rect x="0.75" y="0.75" width="1198.5" height="464.5" rx="15.25" fill="none" stroke="#263242" stroke-width="1.5"/>
+
+  <!-- Header -->
+  <text x="40" y="42" fill="#F1F5F9" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="20" font-weight="700" text-anchor="start" letter-spacing="-0.3">Hold &amp; Release: Deterministic Race-Condition Testing</text>
+  <text x="40" y="64" fill="#A4B2C2" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="13" font-weight="400" text-anchor="start">Pause Request A, let Request B trigger 401 session expiry, then release A to verify stale-response handling.</text>
+
+  <!-- Actor Headers -->
+  <rect x="75" y="84" width="220" height="38" rx="9" fill="#151C25" stroke="#36465C" stroke-width="1.2"/>
+  <text x="185" y="108" fill="#F1F5F9" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="13.5" font-weight="700" text-anchor="middle">AI Agent</text>
+
+  <rect x="470" y="84" width="260" height="38" rx="9" fill="#151C25" stroke="#366335" stroke-width="1.3"/>
+  <text x="600" y="108" fill="#B4FB7E" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="13.5" font-weight="700" text-anchor="middle">inapp-mcp Server</text>
+
+  <rect x="865" y="84" width="300" height="38" rx="9" fill="#151C25" stroke="#255170" stroke-width="1.2"/>
+  <text x="1015" y="108" fill="#58C4F6" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="13" font-weight="700" text-anchor="middle">Android App (OkHttp / Retrofit / Ktor)</text>
+
+  <!-- Lifelines -->
+  <line x1="185" y1="122" x2="185" y2="400" stroke="#36465C" stroke-width="1.4" stroke-dasharray="4,5"/>
+  <line x1="600" y1="122" x2="600" y2="400" stroke="#36465C" stroke-width="1.4" stroke-dasharray="4,5"/>
+  <line x1="1015" y1="122" x2="1015" y2="400" stroke="#36465C" stroke-width="1.4" stroke-dasharray="4,5"/>
+
+  <!-- Step 1: Register held mock -->
+  <line x1="191" y1="154" x2="588" y2="154" stroke="#6E8197" stroke-width="1.8" marker-end="url(#h-arr-dark)"/>
+  <text x="392" y="146" fill="#F1F5F9" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="12" font-weight="600" text-anchor="middle">1. api_set_mock(GET /orders, 200, hold=true)</text>
+
+  <!-- Step 2: App fires Request A -> HELD -->
+  <line x1="1009" y1="190" x2="618" y2="190" stroke="#58C4F6" stroke-width="2" marker-end="url(#h-sky-dark)"/>
+  <text x="812" y="182" fill="#58C4F6" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="12" font-weight="700" text-anchor="middle">2. Request A: GET /orders</text>
+
+  <!-- Hold Span Bar on Server lifeline -->
+  <rect x="590" y="188" width="20" height="190" rx="6" fill="#2B2111" stroke="#FBBF49" stroke-width="1.6"/>
+  <rect x="622" y="206" width="144" height="24" rx="5" fill="#2B2111" stroke="#6B4E1B" stroke-width="1"/>
+  <text x="694" y="222" fill="#FBBF49" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="11" font-weight="700" text-anchor="middle">HELD: Request A</text>
+
+  <!-- Step 3: Poll holdId -->
+  <line x1="191" y1="234" x2="584" y2="234" stroke="#6E8197" stroke-width="1.6" stroke-dasharray="4,3" marker-end="url(#h-arr-dark)"/>
+  <text x="392" y="226" fill="#A4B2C2" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="11.5" font-weight="600" text-anchor="middle">3. api_list_held()  →  holdId (masked path)</text>
+
+  <!-- Step 4: Set 401 mock for Request B & deliver 401 -->
+  <line x1="191" y1="276" x2="584" y2="276" stroke="#FF8B73" stroke-width="1.8" marker-end="url(#h-coral-dark)"/>
+  <text x="392" y="268" fill="#FF8B73" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="12" font-weight="600" text-anchor="middle">4. api_set_mock(GET /orders, 401, times=1)</text>
+
+  <line x1="1009" y1="298" x2="618" y2="298" stroke="#FF8B73" stroke-width="1.6" marker-end="url(#h-coral-dark)"/>
+  <text x="812" y="290" fill="#A4B2C2" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="11.5" font-weight="400" text-anchor="middle">Request B: GET /orders</text>
+
+  <line x1="616" y1="330" x2="1005" y2="330" stroke="#FF8B73" stroke-width="2" marker-end="url(#h-coral-dark)"/>
+  <text x="812" y="322" fill="#FF8B73" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="12" font-weight="700" text-anchor="middle">HTTP 401  →  Session Expired / Logout</text>
+
+  <!-- Step 5: Release A after logout -->
+  <line x1="191" y1="370" x2="584" y2="370" stroke="#B4FB7E" stroke-width="2" marker-end="url(#h-lime-dark)"/>
+  <text x="392" y="362" fill="#B4FB7E" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="12" font-weight="700" text-anchor="middle">5. api_release_held(holdId, statusCode=200)</text>
+
+  <line x1="616" y1="382" x2="1005" y2="382" stroke="#B4FB7E" stroke-width="2" marker-end="url(#h-lime-dark)"/>
+  <text x="812" y="374" fill="#B4FB7E" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="12" font-weight="700" text-anchor="middle">Stale HTTP 200 delivered AFTER logout</text>
+
+  <!-- Footer Guardrails -->
+  <rect x="40" y="410" width="1120" height="36" rx="8" fill="#1B2430" stroke="#263242" stroke-width="1"/>
+  <text x="600" y="432" fill="#A4B2C2" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="11.5" font-weight="400" text-anchor="middle">Mocks only (never hits real server)  ·  1 concurrent hold/server  ·  Clean cancel on timeout, api_clear_mocks, Call.cancel(), or coroutine cancel</text>
+</svg>
