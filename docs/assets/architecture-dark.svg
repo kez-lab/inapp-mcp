@@ -1,0 +1,115 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 500" width="1200" height="500" role="img" aria-label="inapp-mcp architecture: AI coding agents connect over adb forward loopback to an in-app server controlling Network, Local Storage, and Domain Actions in debug builds while release builds swap in zero-byte no-op stubs">
+  <defs>
+    <marker id="arr-dark" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#6E8197"/>
+    </marker>
+    <marker id="arr-lime-dark" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#B4FB7E"/>
+    </marker>
+    <marker id="arr-sky-dark" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#58C4F6"/>
+    </marker>
+    <marker id="arr-violet-dark" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#B69DF8"/>
+    </marker>
+  </defs>
+
+  <!-- Canvas -->
+  <rect width="1200" height="500" rx="16" fill="#0F141A"/>
+  <rect x="0.75" y="0.75" width="1198.5" height="498.5" rx="15.25" fill="none" stroke="#263242" stroke-width="1.5"/>
+
+  <!-- Header -->
+  <text x="40" y="44" fill="#F1F5F9" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="20" font-weight="700" text-anchor="start" letter-spacing="-0.3">Architecture: Host Agent to In-App Control Planes</text>
+  <text x="40" y="66" fill="#A4B2C2" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="13" font-weight="400" text-anchor="start">Host tools cannot reach inside your app's OkHttp stack, Room DB, or in-memory state. inapp-mcp bridges them safely over loopback.</text>
+
+  <!-- Column 1: Host Machine / AI Agents -->
+  <rect x="40" y="92" width="236" height="304" rx="12" fill="#151C25" stroke="#36465C" stroke-width="1.25"/>
+  <text x="60" y="118" fill="#6F8094" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="11" font-weight="700" text-anchor="start" letter-spacing="1.0">HOST MACHINE</text>
+  <text x="60" y="140" fill="#F1F5F9" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="16" font-weight="700" text-anchor="start">AI Coding Agents</text>
+
+  <!-- Agent rows -->
+  <rect x="58" y="156" width="200" height="34" rx="7" fill="#1B2430" stroke="#263242" stroke-width="1"/>
+  <text x="72" y="178" fill="#F1F5F9" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="600" text-anchor="start">Claude Code  ·  Codex CLI</text>
+
+  <rect x="58" y="198" width="200" height="34" rx="7" fill="#1B2430" stroke="#263242" stroke-width="1"/>
+  <text x="72" y="220" fill="#F1F5F9" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="600" text-anchor="start">Cursor  ·  Claude Desktop</text>
+
+  <rect x="58" y="240" width="200" height="34" rx="7" fill="#1B2430" stroke="#263242" stroke-width="1"/>
+  <text x="72" y="262" fill="#F1F5F9" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="600" text-anchor="start">Antigravity (AGY)  ·  curl</text>
+
+  <!-- Two consumption tracks -->
+  <line x1="58" y1="292" x2="258" y2="292" stroke="#263242" stroke-width="1"/>
+  <text x="58" y="314" fill="#58C4F6" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="12" font-weight="700" text-anchor="start">POST /mcp</text>
+  <text x="58" y="331" fill="#6F8094" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="11" font-weight="400" text-anchor="start">Streamable HTTP (COMPACT / FULL)</text>
+
+  <text x="58" y="358" fill="#B4FB7E" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="12" font-weight="700" text-anchor="start">GET / POST /actions</text>
+  <text x="58" y="375" fill="#6F8094" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="11" font-weight="400" text-anchor="start">Zero-Context CLI + docs/SKILL.md</text>
+
+  <!-- Column 2: adb forward bridge -->
+  <line x1="276" y1="224" x2="328" y2="224" stroke="#6E8197" stroke-width="2" marker-end="url(#arr-dark)"/>
+
+  <rect x="334" y="148" width="164" height="154" rx="12" fill="#151C25" stroke="#36465C" stroke-width="1.25" stroke-dasharray="5,4"/>
+  <text x="416" y="176" fill="#6F8094" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="10.5" font-weight="700" text-anchor="middle" letter-spacing="0.9">LOCAL BRIDGE</text>
+  <text x="416" y="200" fill="#F1F5F9" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="14.5" font-weight="700" text-anchor="middle">adb forward</text>
+  <text x="416" y="220" fill="#B4FB7E" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="11.5" font-weight="600" text-anchor="middle">tcp:8787 → tcp:8787</text>
+  <line x1="354" y1="238" x2="478" y2="238" stroke="#263242" stroke-width="1"/>
+  <text x="416" y="259" fill="#A4B2C2" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="11" font-weight="400" text-anchor="middle">127.0.0.1 loopback only</text>
+  <text x="416" y="277" fill="#FF8B73" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="11" font-weight="600" text-anchor="middle">Origin header → 403</text>
+
+  <line x1="498" y1="224" x2="546" y2="224" stroke="#6E8197" stroke-width="2" marker-end="url(#arr-dark)"/>
+
+  <!-- Column 3: Android / JVM App Process (Debug) -->
+  <rect x="552" y="92" width="608" height="304" rx="12" fill="#151C25" stroke="#36465C" stroke-width="1.25"/>
+  <text x="572" y="118" fill="#B4FB7E" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="11" font-weight="700" text-anchor="start" letter-spacing="1.0">ANDROID / JVM DEBUG PROCESS</text>
+  <text x="1140" y="118" fill="#6F8094" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="11" font-weight="400" text-anchor="end">Stateless across app restarts</text>
+
+  <!-- Core Server box -->
+  <rect x="568" y="138" width="200" height="236" rx="10" fill="#1B2430" stroke="#36465C" stroke-width="1.2"/>
+  <text x="584" y="164" fill="#F1F5F9" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="13.5" font-weight="700" text-anchor="start">:inapp-mcp-core</text>
+  <text x="584" y="184" fill="#B4FB7E" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="11.5" font-weight="600" text-anchor="start">76.7 KB JAR (0.2.0)</text>
+  <line x1="584" y1="198" x2="752" y2="198" stroke="#263242" stroke-width="1"/>
+  <text x="584" y="220" fill="#A4B2C2" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="11.5" font-weight="400" text-anchor="start">· java.net.ServerSocket</text>
+  <text x="584" y="240" fill="#A4B2C2" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="11.5" font-weight="400" text-anchor="start">· RFC 8259 MiniJson</text>
+  <text x="584" y="260" fill="#A4B2C2" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="11.5" font-weight="400" text-anchor="start">· MCP 2025-11-25 HTTP</text>
+  <text x="584" y="280" fill="#A4B2C2" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="11.5" font-weight="400" text-anchor="start">· COMPACT 2-tool mode</text>
+  <line x1="584" y1="296" x2="752" y2="296" stroke="#263242" stroke-width="1"/>
+  <text x="584" y="316" fill="#6F8094" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="11" font-weight="700" text-anchor="start">Guardrails:</text>
+  <text x="584" y="335" fill="#A4B2C2" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="10" font-weight="400" text-anchor="start">instanceId · executionGuard</text>
+  <text x="584" y="354" fill="#A4B2C2" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="11" font-weight="400" text-anchor="start">Zero external server deps</text>
+
+  <!-- Orthogonal connectors from core to 3 planes -->
+  <path d="M 768 256 L 788 256 L 788 174 L 806 174" fill="none" stroke="#58C4F6" stroke-width="1.8" marker-end="url(#arr-sky-dark)"/>
+  <path d="M 768 256 L 806 256" fill="none" stroke="#B69DF8" stroke-width="1.8" marker-end="url(#arr-violet-dark)"/>
+  <path d="M 768 256 L 788 256 L 788 338 L 806 338" fill="none" stroke="#B4FB7E" stroke-width="1.8" marker-end="url(#arr-lime-dark)"/>
+
+  <!-- Control Plane 1: Network -->
+  <rect x="814" y="138" width="330" height="72" rx="9" fill="#0F141A" stroke="#255170" stroke-width="1.2"/>
+  <rect x="814" y="138" width="5" height="72" rx="2.5" fill="#58C4F6"/>
+  <text x="832" y="160" fill="#58C4F6" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="13.5" font-weight="700" text-anchor="start">1. Network</text>
+  <text x="918" y="160" fill="#6F8094" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="11.5" font-weight="400" text-anchor="start">okhttp · retrofit · ktor</text>
+  <text x="832" y="180" fill="#F1F5F9" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="12" font-weight="400" text-anchor="start">Runtime mocks, delay, Hold &amp; Release, logs</text>
+  <text x="832" y="198" fill="#A4B2C2" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="10.5" font-weight="400" text-anchor="start">api_set_mock · api_release_held · api_get_logs</text>
+
+  <!-- Control Plane 2: Local Storage -->
+  <rect x="814" y="220" width="330" height="72" rx="9" fill="#0F141A" stroke="#463975" stroke-width="1.2"/>
+  <rect x="814" y="220" width="5" height="72" rx="2.5" fill="#B69DF8"/>
+  <text x="832" y="242" fill="#B69DF8" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="13.5" font-weight="700" text-anchor="start">2. Local Storage</text>
+  <text x="952" y="242" fill="#6F8094" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="11" font-weight="400" text-anchor="start">room · prefs · datastore</text>
+  <text x="832" y="262" fill="#F1F5F9" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="12" font-weight="400" text-anchor="start">SQLite, Prefs &amp; DataStore w/ live Flow refresh</text>
+  <text x="832" y="280" fill="#A4B2C2" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="10.5" font-weight="400" text-anchor="start">db_query · prefs_get_all · datastore_set</text>
+
+  <!-- Control Plane 3: App Domain -->
+  <rect x="814" y="302" width="330" height="72" rx="9" fill="#0F141A" stroke="#366335" stroke-width="1.2"/>
+  <rect x="814" y="302" width="5" height="72" rx="2.5" fill="#B4FB7E"/>
+  <text x="832" y="324" fill="#B4FB7E" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="13.5" font-weight="700" text-anchor="start">3. App Domain Actions</text>
+  <text x="994" y="324" fill="#6F8094" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="11.5" font-weight="400" text-anchor="start">tool(...) DSL</text>
+  <text x="832" y="344" fill="#F1F5F9" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="12" font-weight="400" text-anchor="start">Auto-login, feature flags, screen navigation</text>
+  <text x="832" y="362" fill="#A4B2C2" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="10.5" font-weight="400" text-anchor="start">Identical src/main wiring for debug &amp; release</text>
+
+  <!-- Bottom Strip: Release Build Guarantee -->
+  <rect x="40" y="414" width="1120" height="62" rx="11" fill="#101B18" stroke="#214D3C" stroke-width="1.25"/>
+  <text x="62" y="441" fill="#B4FB7E" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="11" font-weight="700" text-anchor="start" letter-spacing="1.0">RELEASE BUILD GUARANTEE</text>
+  <text x="62" y="461" fill="#A4B2C2" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="400" text-anchor="start">io.github.kez-lab.inapp-mcp Gradle Plugin automatically replaces every debug artifact with *-no-op stubs across release, staging, and custom buildTypes.</text>
+  <rect x="984" y="427" width="156" height="36" rx="8" fill="#18291A" stroke="#366335" stroke-width="1.2"/>
+  <text x="1062" y="450" fill="#B4FB7E" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="12.5" font-weight="700" text-anchor="middle">0 B in Release DEX</text>
+</svg>

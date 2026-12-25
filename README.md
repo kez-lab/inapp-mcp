@@ -1,63 +1,95 @@
 <p align="center">
-  <img src="docs/assets/banner.svg" width="100%" alt="inapp-mcp — Zero-dependency In-App MCP server library for OkHttp, Retrofit, Ktor Client, Room, and SharedPreferences">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/banner-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="docs/assets/banner-light.svg">
+    <img src="docs/assets/banner-dark.svg" width="100%" alt="inapp-mcp — Pure In-App MCP and HTTP /actions server for Android and JVM apps">
+  </picture>
 </p>
 
 <p align="center">
-  <a href="https://central.sonatype.com/artifact/io.github.kez-lab/inapp-mcp-core"><img src="https://img.shields.io/maven-central/v/io.github.kez-lab/inapp-mcp-core?label=Maven%20Central" alt="Maven Central"></a>
+  <a href="https://central.sonatype.com/artifact/io.github.kez-lab/inapp-mcp-core"><img src="https://img.shields.io/maven-central/v/io.github.kez-lab/inapp-mcp-core?label=Maven%20Central&color=15803D" alt="Maven Central"></a>
+  <a href="https://github.com/kez-lab/inapp-mcp/actions/workflows/ci.yml"><img src="https://github.com/kez-lab/inapp-mcp/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <img src="https://img.shields.io/badge/Release%20DEX-0%20bytes-3DDC84" alt="Release DEX 0 bytes">
+  <img src="https://img.shields.io/badge/MCP-2025--11--25%20HTTP-0369A1" alt="MCP 2025-11-25 Streamable HTTP">
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache%202.0-blue.svg" alt="Apache 2.0"></a>
 </p>
 
 <p align="center">
   <strong>English</strong> &nbsp;·&nbsp; <a href="README.ko.md">한국어</a>
-  &nbsp; / &nbsp; <a href="#modules">Modules</a> &nbsp;·&nbsp; <a href="#context-efficiency-compact-mcp-vs-zero-context-cli">Context efficiency</a> &nbsp;·&nbsp; <a href="#quick-start">Quick start</a> &nbsp;·&nbsp; <a href="#built-in-tools">Built-in tools</a> &nbsp;·&nbsp; <a href="#security--guardrails">Security</a> &nbsp;·&nbsp; <a href="#verification">Verification</a>
+  <br>
+  <a href="#see-it-in-action">Demo</a> &nbsp;·&nbsp;
+  <a href="#architecture">Architecture</a> &nbsp;·&nbsp;
+  <a href="#context-efficiency-compact-mcp-vs-zero-context-cli">Context Efficiency</a> &nbsp;·&nbsp;
+  <a href="#quick-start">Quick Start</a> &nbsp;·&nbsp;
+  <a href="#held-mock-responses-hold--release">Hold &amp; Release</a> &nbsp;·&nbsp;
+  <a href="#modules">Modules</a> &nbsp;·&nbsp;
+  <a href="#built-in-tools">Tools</a> &nbsp;·&nbsp;
+  <a href="#security--guardrails">Security</a>
 </p>
 
-**inapp-mcp** is a pure, Chucker-style **In-App MCP Server** library for Android and JVM/Kotlin apps covering the three control planes host tools cannot reach from outside the process:
+<br>
 
-1. **Network** — drop-in adapters for **OkHttp**, **Retrofit**, and **Ktor Client**
-2. **Local Storage** — **Room / SQLite** (with automatic `InvalidationTracker` refresh), **SharedPreferences**, and **AndroidX DataStore** (Preferences & Typed, with automatic secret redaction)
-3. **App Domain Actions** — custom `tool(...)` DSL for auto-login, feature flags, and in-memory state
+**inapp-mcp** is a pure, Chucker-style **In-App MCP & HTTP `/actions` Server** library for Android and JVM/Kotlin apps. It exposes the three internal control planes that host-side tools cannot reach from outside the process—**Network**, **Local Storage**, and **App Domain Actions**—with **zero runtime server dependencies** and **`0 bytes`** shipped in your release APK.
 
-Instead of pulling in a ~10 MB Ktor Server dependency tree, `:inapp-mcp-core` runs a **76.7 KB zero-dependency loopback HTTP/1.1 server** (`127.0.0.1`) with matching `*-no-op` release artifacts so your `release` APK ships **0 bytes** of MCP server code.
+Instead of pulling in a ~10 MB Ktor Server dependency tree, `:inapp-mcp-core` runs a **`76.7 KB` (`0.2.0`) pure `java.net.ServerSocket` loopback server** (`127.0.0.1`), and the Gradle plugin automatically swaps every module for matching `*-no-op` stubs in `release` and custom build types.
 
 > Related: [Blog post (Korean)](https://kez-lab.org/posts/android-inapp-mcp-server-agent-testing/) &nbsp;·&nbsp; [Full Compose Sample App](https://github.com/kez-lab/android-inapp-mcp-sample) &nbsp;·&nbsp; [Zero-Context Agent Skill (`docs/SKILL.md`)](docs/SKILL.md)
 
-## Why `inapp-mcp`?
+---
 
-- **Pure in-app footprint (`76.7 KB` core JAR)**: Pure `java.net.ServerSocket` + built-in RFC 8259 JSON parser implementing MCP `2025-11-25` Stateless Streamable HTTP. Zero Ktor Server, zero `kotlinx-serialization`, zero Kotlin version lock-in.
-- **No MCP context bloat**: Choose between **`ToolExposureMode.COMPACT`** (2 meta-tools: `inapp_discover` + `inapp_call`, capping MCP context at ~250 tokens no matter how many modules you attach) or **Zero-Context CLI mode** via `GET /actions` + `POST /actions/{name}` with [`docs/SKILL.md`](docs/SKILL.md).
-- **Chucker-style `*-no-op` drop-in**: Pair `debugImplementation` with `releaseImplementation`—zero `src/debug` vs `src/release` boilerplate.
-- **Network + Local Storage adapters**:
-  - **OkHttp**: Runtime status/body/header/latency/one-shot mocking, hold/release delivery control, and real/mocked log capture (`addInAppMcp(mcp)`). Held waits honor the hold deadline, `Call.cancel()`, and thread interrupts.
-  - **Retrofit**: `retrofit.createWithInAppMcp<MyApi>(mcp)` scans `@GET`/`@POST`/`@Path`/`@Query`/`@Body` into `api_list_endpoints` (including held responses and call cancellation through OkHttp).
-  - **Ktor Client**: `HttpClient { installInAppMcp(mcp) }` intercepts via the `Send` hook with non-blocking coroutine `delay(...)` and suspend-based hold/release that removes the hold on coroutine cancellation.
-  - **Room / SQLite**: `registerRoomDatabase` / `registerSqliteDatabase` exposes schema inspection (`db_list_tables`), read-only `db_query`, and opt-in `db_execute` that triggers Room's `InvalidationTracker` so Compose/Flow UI refreshes immediately.
-  - **SharedPreferences**: `registerSharedPreferences` inspects and updates typed flags while automatically redacting keys matching `*token*`, `*secret*`, `*password*`, `*auth*`, `*cookie*`, `*session*`.
-  - **AndroidX DataStore**: `registerPreferencesDataStore` and `registerTypedDataStore` inspect and update Preferences (`string`, `int`, `long`, `float`, `double`, `boolean`, `stringSet`, `byteArray`) and Typed/Proto DataStores with automatic secret redaction, bounded coroutine timeouts, and immediate `Flow` / Compose updates.
-- **Stateless across reinstalls + automatic Logcat banner**: Rebuilding or `am force-stop` restarting your app never breaks an active agent session, and startup logs the bound port, `instanceId`, and copy-paste `adb forward` command directly to Logcat (`I/InAppMcp`).
+## See it in action
+
+<p align="center">
+  <img src="docs/assets/demo.gif" width="96%" alt="inapp-mcp live Android emulator demo: VIP auto-login, Room SQLite row insert with live UI refresh, HTTP 500 mock injection, and HTTP 200 retry">
+</p>
+
+<p align="center">
+  <sub>Live Android debug emulator driven over <code>POST /actions/*</code> — <code>auth_auto_login</code> → <code>db_execute</code> (live Compose refresh) → <code>api_set_mock (500)</code> → <code>api_set_mock (200)</code>.</sub>
+</p>
+
+---
+
+## Architecture
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/architecture-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="docs/assets/architecture-light.svg">
+    <img src="docs/assets/architecture-dark.svg" width="100%" alt="inapp-mcp architecture: AI coding agents connect over adb forward to loopback 127.0.0.1:8787 inside the debug app process across Network, Local Storage, and Domain Actions while release builds ship 0 bytes">
+  </picture>
+</p>
+
+### Why `inapp-mcp`?
+
+| Capability | What it gives you |
+| --- | --- |
+| **Zero external server deps** | Pure `java.net.ServerSocket` + built-in RFC 8259 JSON parser implementing MCP `2025-11-25` Stateless Streamable HTTP (`76.7 KB` core JAR in `0.2.0`). Zero Ktor Server, zero `kotlinx-serialization`, zero Kotlin metadata lock-in. |
+| **Three internal control planes** | **Network** (OkHttp, Retrofit, Ktor Client 3.x mocks, latency, Hold & Release, logs), **Local Storage** (Room/SQLite with `InvalidationTracker` UI refresh, SharedPreferences, and AndroidX DataStore Preferences & Typed/Proto with live `Flow` refresh & secret redaction), and **App Domain Actions** via Kotlin `tool(...)` DSL. |
+| **Chucker-style `*-no-op` drop-in** | Write wiring once in `src/main`. The `io.github.kez-lab.inapp-mcp` Gradle plugin auto-wires real implementations into `debug` and `*-no-op` stubs into `release` and every other build type (`0 B` in release DEX). |
+| **No MCP context bloat** | Choose **`ToolExposureMode.COMPACT`** (2 meta-tools capped at ~250 tokens) or **Zero-Context CLI** (`GET /actions` + `POST /actions/{name}` with [`docs/SKILL.md`](docs/SKILL.md) at ~40 tokens idle). |
+| **Stateless across rebuilds** | Reinstalling or `am force-stop` restarting your debug app never breaks an active agent session. Startup logs the bound port, `instanceId`, and copy-paste `adb forward` command straight to Logcat (`I/InAppMcp`). |
+
+---
 
 ## Context efficiency: `COMPACT` MCP vs Zero-Context CLI
 
-Exposing 20+ tools in MCP `tools/list` consumes ~2,500–4,000 tokens on every turn. `inapp-mcp` solves this in two ways from the same in-app server:
+Exposing 20+ tools in standard MCP `tools/list` consumes **~2,500–4,000 tokens** on every turn. `inapp-mcp` solves this from the exact same in-app server in two ways:
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/context-efficiency-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="docs/assets/context-efficiency-light.svg">
+    <img src="docs/assets/context-efficiency-dark.svg" width="100%" alt="Idle context overhead per turn: Standard MCP FULL uses 2500 to 4000 tokens, COMPACT uses 250 tokens (-92%), and Zero-Context CLI uses 40 tokens (-99%)">
+  </picture>
+</p>
 
 | Consumption style | Idle context | Best for | How to use |
 | --- | :---: | --- | --- |
 | **Zero-Context CLI (`SKILL.md` + `/actions`)** | **~40 tokens** | Claude Code, Codex CLI, AGY (shell + `jq` filtering) | Copy [`docs/SKILL.md`](docs/SKILL.md) into `.agents/skills/inapp-mcp/SKILL.md`; call `GET /actions` & `POST /actions/{name}` |
 | **MCP `COMPACT` mode (2-tool)** | **~250 tokens** | Cursor, Claude Desktop, MCP-only agents | Set `toolExposureMode = ToolExposureMode.COMPACT`; exposes only `inapp_discover` + `inapp_call` |
-| **MCP `FULL` mode (default)** | Scales with tools | Small toolsets or explicit tool schemas | Default `ToolExposureMode.FULL` |
+| **MCP `FULL` mode (default)** | Scales with tools | Small toolsets or explicit per-tool schemas | Default `ToolExposureMode.FULL` |
 
-## Modules
-
-| Debug Artifact | Release No-Op Artifact | Size (`0.2.0`) | Purpose |
-| --- | --- | ---: | --- |
-| `inapp-mcp-core` | `inapp-mcp-core-no-op` | `76.7 KB` | Zero-dependency loopback MCP + `/actions` server, `COMPACT` 2-tool mode, custom `tool(...)` DSL |
-| `inapp-mcp-okhttp` | `inapp-mcp-okhttp-no-op` | `5.4 KB` | `McpOkHttpInterceptor` & `OkHttpClient.Builder.addInAppMcp(mcp)` |
-| `inapp-mcp-retrofit` | `inapp-mcp-retrofit-no-op` | `9.4 KB` | `RetrofitEndpointScanner` & `Retrofit.createWithInAppMcp<T>(mcp)` (includes OkHttp) |
-| `inapp-mcp-ktor` | `inapp-mcp-ktor-no-op` | `10.1 KB` | `McpKtorPlugin` & `HttpClientConfig.installInAppMcp(mcp)` for Ktor Client 3.x |
-| `inapp-mcp-room` | `inapp-mcp-room-no-op` | `31.5 KB` | `registerRoomDatabase`, `registerSupportSqliteDatabase`, `registerSqliteDatabase` (`db_*` tools) |
-| `inapp-mcp-prefs` | `inapp-mcp-prefs-no-op` | `21.2 KB` | `registerSharedPreferences` (`prefs_*` tools with automatic sensitive-key redaction) |
-| `inapp-mcp-datastore` | `inapp-mcp-datastore-no-op` | `65.9 KB` | `registerPreferencesDataStore` & `registerTypedDataStore` (`datastore_*` tools with secret redaction and live `Flow` updates) |
-| `inapp-mcp-gradle-plugin` | *(auto-wires `*-no-op`)* | `Gradle Plugin` | Plugin `io.github.kez-lab.inapp-mcp` — auto-wires real vs `*-no-op` across all Android buildTypes |
+---
 
 ## Quick start
 
@@ -88,7 +120,8 @@ inAppMcp {
 }
 ```
 
-#### Option B: Manual (`debug` + `release` no-op)
+<details>
+<summary><strong>Option B: Manual dependency pairing (<code>debugImplementation</code> + <code>releaseImplementation</code>)</strong></summary>
 
 ```kotlin
 dependencies {
@@ -110,6 +143,8 @@ dependencies {
   releaseImplementation("io.github.kez-lab:inapp-mcp-datastore-no-op:0.2.0")
 }
 ```
+
+</details>
 
 ### 2. Wire it in `src/main` (identical code for debug & release)
 
@@ -153,21 +188,33 @@ mcp.registerPreferencesDataStore("user_settings", userSettingsDataStore)
 ```sh
 adb forward tcp:8787 tcp:8787
 
-# Option A: Zero-context CLI (no MCP registration needed; pair with docs/SKILL.md)
+# Option A: Zero-Context CLI (no MCP registration needed; pair with docs/SKILL.md)
 curl -sf http://127.0.0.1:8787/actions | jq .
 curl -sf -X POST http://127.0.0.1:8787/actions/db_query \
   -H 'Content-Type: application/json' \
   -d '{"sql":"SELECT * FROM orders LIMIT 10"}' | jq '.result.rows'
 
-# Option B: Standard MCP (use COMPACT mode to keep context at ~250 tokens)
+# Option B: Standard MCP (use COMPACT mode to keep idle context at ~250 tokens)
 claude mcp add --transport http myapp http://127.0.0.1:8787/mcp
 codex mcp add myapp --url http://127.0.0.1:8787/mcp
 agy mcp add myapp http://127.0.0.1:8787/mcp
 ```
 
+---
+
 ## Held mock responses (Hold & Release)
 
-Debug agents can hold a matched mock response, let an independent request observe a session expiry (for example 401 → logout), and then release the first response in a controlled order. Hold works with OkHttp, Retrofit (through OkHttp), and Ktor Client 3.x. It only controls **mock** responses: it never intercepts real server responses, replays originals, or invents a success response.
+Reproduce flaky race conditions deterministically: hold a matched mock response (`Request A`), let an independent request (`Request B`) trigger a `401` session expiry and logout, and then release `Request A` afterward to verify your stale-response guards.
+
+Works with **OkHttp**, **Retrofit** (through OkHttp), and **Ktor Client 3.x**. It controls **mock** responses only—it never intercepts real server responses, replays originals, or invents a success response.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/hold-release-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="docs/assets/hold-release-light.svg">
+    <img src="docs/assets/hold-release-dark.svg" width="100%" alt="Hold and Release sequence diagram: hold Request A, let Request B receive HTTP 401 and log out, then release Request A with stale HTTP 200">
+  </picture>
+</p>
 
 ```sh
 # 1. Capture A: hold GET /api/v1/orders until released (times defaults to 1, timeoutMs to 30000)
@@ -186,14 +233,34 @@ curl -sf -X POST http://127.0.0.1:8787/actions/api_release_held -H 'Content-Type
   -d '{"holdId":"<A holdId>","statusCode":200,"body":"{\"id\":\"OLD-42\"}"}'
 ```
 
-Hold rules:
+<details>
+<summary><strong>Hold rules &amp; edge-case guarantees</strong></summary>
 
 - `hold` defaults to `false`. When `hold=true`, `times` defaults to `1` and `timeoutMs` defaults to `30000` (allowed `1..60000`). Positive `delayMs` cannot be combined with `hold=true`.
-- One concurrent hold per server. A second hold fails explicitly without consuming its rule; unrelated requests and normal mocks still proceed. Keep your client's per-host concurrency above 1 (OkHttp defaults to 5) and check call timeouts so request B can start while A is held; `timeoutMs` is an upper bound, not a progress guarantee.
-- Only `api_release_held` delivers the held response. Timeout throws a timeout error; path clear, server stop, or client cancel/shutdown cancels the hold without delivering a response.
-- `api_list_held` returns only `holdId`, `method`, masked `path`, `elapsedMs`, and `remainingMs`. `api_release_held` validation errors keep the hold active; releasing a duplicate, expired, cancelled, or unknown ID returns an explicit error.
-- `api_clear_mocks` preserves path scope, also cancels matching held responses (including exhausted one-shot rules), and returns `clearedRules` / `cancelledHolds`.
-- `FULL`, `COMPACT` (`inapp_discover` / `inapp_call`), and `/actions` share the same permission checks (`instanceId`, `executionGuard`) and input validation.
+- **One concurrent hold per server**: A second hold fails explicitly without consuming its rule; unrelated requests and normal mocks still proceed. Keep your client's per-host concurrency above 1 (OkHttp defaults to 5) and check call timeouts so request B can start while A is held; `timeoutMs` is an upper bound, not a progress guarantee.
+- **Explicit delivery only**: Only `api_release_held` delivers the held response. Timeout throws a timeout error; path clear, server stop, or client cancel/shutdown (`Call.cancel()`, thread interrupt, or coroutine cancellation) cancels the hold without delivering a response.
+- **Safe inspection**: `api_list_held` returns only `holdId`, `method`, masked `path`, `elapsedMs`, and `remainingMs`. Validation errors on `api_release_held` keep the hold active; releasing a duplicate, expired, cancelled, or unknown ID returns an explicit error.
+- **Cleanup**: `api_clear_mocks` preserves path scope, also cancels matching held responses (including exhausted one-shot rules), and returns `clearedRules` / `cancelledHolds`.
+- **Uniform guardrails**: `FULL`, `COMPACT` (`inapp_discover` / `inapp_call`), and `/actions` share the same permission checks (`instanceId`, `executionGuard`) and input validation.
+
+</details>
+
+---
+
+## Modules
+
+| Debug Artifact | Release No-Op Artifact | Size (`0.2.0`) | Purpose |
+| --- | --- | ---: | --- |
+| `inapp-mcp-core` | `inapp-mcp-core-no-op` | `76.7 KB` | Zero-dependency loopback MCP + `/actions` server, `COMPACT` 2-tool mode, custom `tool(...)` DSL |
+| `inapp-mcp-okhttp` | `inapp-mcp-okhttp-no-op` | `5.4 KB` | `McpOkHttpInterceptor` & `OkHttpClient.Builder.addInAppMcp(mcp)` (with hold/release & `Call.cancel()`) |
+| `inapp-mcp-retrofit` | `inapp-mcp-retrofit-no-op` | `9.4 KB` | `RetrofitEndpointScanner` & `Retrofit.createWithInAppMcp<T>(mcp)` (includes OkHttp) |
+| `inapp-mcp-ktor` | `inapp-mcp-ktor-no-op` | `10.1 KB` | `McpKtorPlugin` & `HttpClientConfig.installInAppMcp(mcp)` for Ktor Client 3.x (non-blocking `delay` & suspend hold) |
+| `inapp-mcp-room` | `inapp-mcp-room-no-op` | `31.5 KB` | `registerRoomDatabase`, `registerSupportSqliteDatabase`, `registerSqliteDatabase` (`db_*` tools) |
+| `inapp-mcp-prefs` | `inapp-mcp-prefs-no-op` | `21.2 KB` | `registerSharedPreferences` (`prefs_*` tools with automatic sensitive-key redaction) |
+| `inapp-mcp-datastore` | `inapp-mcp-datastore-no-op` | `65.9 KB` | `registerPreferencesDataStore` & `registerTypedDataStore` (`datastore_*` tools with secret redaction and live `Flow` updates) |
+| `inapp-mcp-gradle-plugin` | *(auto-wires `*-no-op`)* | `Gradle Plugin` | Plugin `io.github.kez-lab.inapp-mcp` — auto-wires real vs `*-no-op` across all Android buildTypes |
+
+---
 
 ## Built-in tools
 
@@ -206,15 +273,19 @@ Hold rules:
 | `prefs` | `prefs_list_files`, `prefs_get_all`, `prefs_set`, `prefs_remove` | Mixed | SharedPreferences inspection with automatic secret redaction, typed writes, and guarded `clearAll` |
 | `datastore` | `datastore_list_stores`, `datastore_get_all`, `datastore_set`, `datastore_remove` | Mixed | Preferences & Typed DataStore inspection with automatic secret redaction, typed writes (`stringSet`/`byteArray` included), guarded `clearAll`, and immediate `Flow` refresh |
 
+---
+
 ## Security & guardrails
 
 1. **Loopback-only (`127.0.0.1`)**: Never binds to `0.0.0.0`; unreachable from other devices on the same Wi-Fi network.
-2. **Browser `Origin` header rejection (`403 Forbidden`)**: Enforced across `/health`, `/mcp`, and `/actions/*` to block DNS rebinding / CSRF from browser tabs.
+2. **Browser `Origin` header rejection (`403 Forbidden`)**: Enforced across `/health`, `/mcp`, and `/actions/*` to block DNS rebinding and CSRF from browser tabs.
 3. **SQL, Prefs & DataStore safety defaults**:
    - `inapp-mcp-room` defaults to **`allowWrite = false`**, **`allowDdl = false`**, blocks multi-statement SQL injection (`;`), blocks `redactedTables`, and masks `redactedColumns`.
    - `inapp-mcp-prefs` & `inapp-mcp-datastore` automatically mask keys matching `token`, `secret`, `password`, `auth`, `cookie`, `session`, `api_key`, and disable `clearAll` by default (DataStore also enforces `operationTimeoutMs` and recursive nested-map redaction for typed stores).
 4. **Process `instanceId` & `executionGuard`**: Optional `requireInstanceId = true` and `executionGuard` apply consistently to both `FULL` / `COMPACT` MCP calls and `POST /actions/{name}`.
 5. **Zero release DEX footprint**: Verified automatically on `:sample-android` by [`scripts/verify-release-dex.sh`](scripts/verify-release-dex.sh).
+
+---
 
 ## Verification
 
