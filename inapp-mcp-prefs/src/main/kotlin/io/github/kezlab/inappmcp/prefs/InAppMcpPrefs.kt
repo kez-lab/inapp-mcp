@@ -3,7 +3,11 @@ package io.github.kezlab.inappmcp.prefs
 import android.content.Context
 import android.content.SharedPreferences
 import io.github.kezlab.inappmcp.InAppMcpServer
+import io.github.kezlab.inappmcp.McpSnapshotParticipant
+import io.github.kezlab.inappmcp.McpSnapshotPayload
+import io.github.kezlab.inappmcp.SnapshotBudgetExceededException
 import io.github.kezlab.inappmcp.ToolResult
+import io.github.kezlab.inappmcp.registerSnapshotParticipant
 import java.util.WeakHashMap
 import java.util.concurrent.ConcurrentHashMap
 
@@ -48,8 +52,19 @@ interface McpKeyValueStore {
   fun putLong(key: String, value: Long)
   fun putFloat(key: String, value: Float)
   fun putBoolean(key: String, value: Boolean)
+  fun putStringSet(key: String, value: Set<String>) {
+    throw UnsupportedOperationException("putStringSet is not supported by ${this::class.java.simpleName}")
+  }
   fun remove(key: String)
   fun clearAll()
+}
+
+/**
+ * Optional capability implemented by [McpKeyValueStore] backends that support atomic diff-based
+ * snapshot restoration (for example, a single `SharedPreferences.Editor.commit()` batch).
+ */
+interface McpSnapshottableKeyValueStore : McpKeyValueStore {
+  fun restoreSnapshot(snapshot: Map<String, Any?>)
 }
 
 /**
@@ -114,14 +129,63 @@ private class RegisteredPrefs(
   }
 }
 
+private class PrefsSnapshotParticipant(
+  private val prefs: RegisteredPrefs,
+) : McpSnapshotParticipant {
+  override val namespace: String = "prefs"
+  override val targetName: String = prefs.name
+
+  override fun restoreGuardError(): String? =
+    if (prefs.config.allowWrite) {
+      null
+    } else {
+      "SharedPreferences '${prefs.name}' is configured as read-only."
+    }
+
+  override fun capture(maxBytes: Long): McpSnapshotPayload {
+    val current = prefs.store.allEntries()
+    val copied = LinkedHashMap<String, Any?>(current.size)
+    var totalBytes = 0L
+    for ((key, value) in current) {
+      val defensiveValue = copyPreferenceValue(value)
+      totalBytes += estimatePreferenceEntryBytes(key, defensiveValue)
+      if (totalBytes > maxBytes) {
+        throw SnapshotBudgetExceededException(
+          "SharedPreferences '${prefs.name}' exceeded snapshot byte budget ($maxBytes bytes).",
+        )
+      }
+      copied[key] = defensiveValue
+    }
+    return McpSnapshotPayload(
+      payload = copied,
+      itemCount = copied.size,
+      approximateBytes = totalBytes,
+    )
+  }
+
+  @Suppress("UNCHECKED_CAST")
+  override fun restore(payload: Any?) {
+    val target = payload as? Map<String, Any?>
+      ?: throw IllegalStateException("Invalid SharedPreferences snapshot payload for '${prefs.name}'.")
+    val store = prefs.store
+    if (store is McpSnapshottableKeyValueStore) {
+      store.restoreSnapshot(target)
+      return
+    }
+    restoreKeyValueStoreByDiff(store, target)
+  }
+}
+
 private class PrefsRegistry(private val server: InAppMcpServer) {
   private val stores = ConcurrentHashMap<String, RegisteredPrefs>()
   @Volatile
   private var toolsRegistered = false
 
   fun register(name: String, store: McpKeyValueStore, config: McpPrefsConfig) {
-    stores[name] = RegisteredPrefs(name, store, config)
+    val registered = RegisteredPrefs(name, store, config)
+    stores[name] = registered
     ensureToolsRegistered()
+    server.registerSnapshotParticipant(PrefsSnapshotParticipant(registered))
   }
 
   @Synchronized
@@ -300,7 +364,7 @@ private class PrefsRegistry(private val server: InAppMcpServer) {
 
 private class AndroidSharedPreferencesAdapter(
   private val prefs: SharedPreferences,
-) : McpKeyValueStore {
+) : McpSnapshottableKeyValueStore {
   override fun allEntries(): Map<String, Any?> = prefs.all
   override fun putString(key: String, value: String) {
     prefs.edit().putString(key, value).apply()
@@ -317,10 +381,104 @@ private class AndroidSharedPreferencesAdapter(
   override fun putBoolean(key: String, value: Boolean) {
     prefs.edit().putBoolean(key, value).apply()
   }
+  override fun putStringSet(key: String, value: Set<String>) {
+    prefs.edit().putStringSet(key, LinkedHashSet(value)).apply()
+  }
   override fun remove(key: String) {
     prefs.edit().remove(key).apply()
   }
   override fun clearAll() {
     prefs.edit().clear().apply()
+  }
+
+  override fun restoreSnapshot(snapshot: Map<String, Any?>) {
+    val current = prefs.all
+    val editor = prefs.edit()
+    var mutated = false
+
+    for (existingKey in current.keys) {
+      if (!snapshot.containsKey(existingKey)) {
+        editor.remove(existingKey)
+        mutated = true
+      }
+    }
+
+    for ((key, targetValue) in snapshot) {
+      if (current.containsKey(key) && preferenceValuesEqual(current[key], targetValue)) {
+        continue
+      }
+      when (targetValue) {
+        null -> editor.remove(key)
+        is String -> editor.putString(key, targetValue)
+        is Int -> editor.putInt(key, targetValue)
+        is Long -> editor.putLong(key, targetValue)
+        is Float -> editor.putFloat(key, targetValue)
+        is Boolean -> editor.putBoolean(key, targetValue)
+        is Set<*> -> editor.putStringSet(key, LinkedHashSet(targetValue.mapNotNull { it as? String }))
+        else -> throw IllegalStateException(
+          "Unsupported SharedPreferences value type '${targetValue::class.java.name}' for key '$key'.",
+        )
+      }
+      mutated = true
+    }
+
+    if (mutated && !editor.commit()) {
+      throw IllegalStateException("SharedPreferences.Editor.commit() returned false while restoring snapshot.")
+    }
+  }
+}
+
+private fun copyPreferenceValue(value: Any?): Any? = when (value) {
+  is Set<*> -> LinkedHashSet(value.mapNotNull { it as? String })
+  else -> value
+}
+
+private fun estimatePreferenceEntryBytes(key: String, value: Any?): Long {
+  val keyBytes = 32L + key.length * 2L
+  val valueBytes = when (value) {
+    null -> 4L
+    is Boolean -> 4L
+    is Int -> 4L
+    is Float -> 4L
+    is Long -> 8L
+    is String -> 16L + value.length * 2L
+    is Set<*> -> 24L + value.sumOf { 16L + (it?.toString()?.length ?: 0) * 2L }
+    else -> 32L
+  }
+  return keyBytes + valueBytes
+}
+
+private fun preferenceValuesEqual(a: Any?, b: Any?): Boolean {
+  if (a === b) return true
+  if (a == null || b == null) return false
+  if (a is Float && b is Float) return a.toRawBits() == b.toRawBits()
+  if (a is Set<*> && b is Set<*>) return a == b
+  if (a::class != b::class) return false
+  return a == b
+}
+
+private fun restoreKeyValueStoreByDiff(store: McpKeyValueStore, snapshot: Map<String, Any?>) {
+  val current = store.allEntries()
+  for (existingKey in current.keys) {
+    if (!snapshot.containsKey(existingKey)) {
+      store.remove(existingKey)
+    }
+  }
+  for ((key, targetValue) in snapshot) {
+    if (current.containsKey(key) && preferenceValuesEqual(current[key], targetValue)) {
+      continue
+    }
+    when (targetValue) {
+      null -> store.remove(key)
+      is String -> store.putString(key, targetValue)
+      is Int -> store.putInt(key, targetValue)
+      is Long -> store.putLong(key, targetValue)
+      is Float -> store.putFloat(key, targetValue)
+      is Boolean -> store.putBoolean(key, targetValue)
+      is Set<*> -> store.putStringSet(key, LinkedHashSet(targetValue.mapNotNull { it as? String }))
+      else -> throw IllegalStateException(
+        "Unsupported preference value type '${targetValue::class.java.name}' for key '$key'.",
+      )
+    }
   }
 }

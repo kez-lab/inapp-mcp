@@ -35,8 +35,14 @@ interface McpKeyValueStore {
   fun putLong(key: String, value: Long)
   fun putFloat(key: String, value: Float)
   fun putBoolean(key: String, value: Boolean)
+  @Suppress("UNUSED_PARAMETER")
+  fun putStringSet(key: String, value: Set<String>) = Unit
   fun remove(key: String)
   fun clearAll()
+}
+
+interface McpSnapshottableKeyValueStore : McpKeyValueStore {
+  fun restoreSnapshot(snapshot: Map<String, Any?>)
 }
 
 @Suppress("UNUSED_PARAMETER")

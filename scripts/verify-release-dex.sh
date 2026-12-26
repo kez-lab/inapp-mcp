@@ -24,6 +24,9 @@ needles = [
     b"db_query",
     b"prefs_set",
     b"datastore_set",
+    b"SnapshotCoordinator",
+    b"state_snapshot",
+    b"state_restore",
 ]
 
 header = f"{'APK':<9} {'Size (MB)':>9} " + " ".join(f"{n.decode():>21}" for n in needles)

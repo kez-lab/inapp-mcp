@@ -74,6 +74,8 @@ class InAppMcpConfig {
   var rejectOriginHeader: Boolean = true
   var requireInstanceId: Boolean = false
   var maxLogEntries: Int = 50
+  var maxSnapshots: Int = 5
+  var maxSnapshotBytes: Long = 16L * 1024L * 1024L
   var toolExposureMode: ToolExposureMode = ToolExposureMode.FULL
   var logStartupBanner: Boolean = true
   var logger: ((String) -> Unit)? = null
@@ -154,6 +156,19 @@ class ToolSchemaBuilder {
     if (required) this.required += name
   }
 
+  fun stringArray(
+    name: String,
+    description: String = "",
+    required: Boolean = false,
+  ) {
+    val prop = LinkedHashMap<String, Any?>()
+    prop["type"] = "array"
+    prop["items"] = mapOf("type" to "string")
+    if (description.isNotBlank()) prop["description"] = description
+    properties[name] = prop
+    if (required) this.required += name
+  }
+
   fun stringMap(
     name: String,
     description: String = "",
@@ -217,6 +232,11 @@ class ToolArgs(private val raw: Map<String, Any?>) {
     is Boolean -> v
     is String -> v.toBooleanStrictOrNull()
     else -> null
+  }
+
+  fun stringList(name: String): List<String>? {
+    val list = raw[name] as? List<*> ?: return null
+    return list.mapNotNull { it?.toString()?.trim()?.takeIf { s -> s.isNotEmpty() } }
   }
 
   fun stringMap(name: String): Map<String, String>? {
