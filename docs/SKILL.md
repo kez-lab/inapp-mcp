@@ -19,7 +19,7 @@ curl -sf http://127.0.0.1:8787/health | jq .
 
 ## 2. Discover Actions On Demand
 
-List compact action summaries (or filter by namespace `api`, `db`, `prefs`, `datastore`, `mcp`, `auth`):
+List compact action summaries (or filter by namespace `api`, `db`, `prefs`, `datastore`, `state`, `mcp`, `auth`):
 
 ```bash
 # Compact list of all actions (minimal tokens)
@@ -132,6 +132,38 @@ curl -sf -X POST http://127.0.0.1:8787/actions/datastore_set \
 curl -sf -X POST http://127.0.0.1:8787/actions/datastore_remove \
   -H 'Content-Type: application/json' \
   -d '{"key":"dark_mode"}' | jq .
+```
+
+### State Snapshot & Restore (`state_*`)
+
+Capture an in-process baseline across registered Room/SQLite databases, SharedPreferences, DataStore, and custom state hooks, then test multiple error states in a row and roll back cleanly without `adb shell pm clear`:
+
+```bash
+# 1. Capture a clean baseline (raw secrets/BLOBs stay strictly in-process, never returned in JSON)
+curl -sf -X POST http://127.0.0.1:8787/actions/state_snapshot \
+  -H 'Content-Type: application/json' \
+  -d '{"name":"clean_checkout"}' | jq .
+
+# 2. Inject error state #1 (e.g. HTTP 500 mock, corrupted Room rows, toggled feature flags)
+#    ... observe app behavior ...
+
+# 3. Roll back Room + SharedPreferences + DataStore + clear leftover HTTP mocks/holds in one call
+curl -sf -X POST http://127.0.0.1:8787/actions/state_restore \
+  -H 'Content-Type: application/json' \
+  -d '{"name":"clean_checkout"}' | jq .
+
+# Optional: restore only specific targets or keep active HTTP mocks
+curl -sf -X POST http://127.0.0.1:8787/actions/state_restore \
+  -H 'Content-Type: application/json' \
+  -d '{"name":"clean_checkout","targets":["db","prefs:app_flags"],"resetMocks":false}' | jq .
+
+# List captured snapshots and registered snapshotable targets
+curl -sf -X POST http://127.0.0.1:8787/actions/state_list_snapshots -d '{}' | jq .
+
+# Free snapshot memory when done
+curl -sf -X POST http://127.0.0.1:8787/actions/state_delete_snapshot \
+  -H 'Content-Type: application/json' \
+  -d '{"name":"clean_checkout"}' | jq .
 ```
 
 ## 4. Safety Rules

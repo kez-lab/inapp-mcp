@@ -249,6 +249,32 @@ class SnapshotCoordinatorTest {
     }
   }
 
+  @Test
+  fun `registerStateSnapshot wires custom in-memory state into unified checkpoints`() {
+    var currentRole = "MEMBER"
+    val server = InAppMcp.start(port = 0) {
+      logStartupBanner = false
+    }
+    server.registerStateSnapshot(
+      name = "auth_role",
+      capture = { currentRole },
+      restore = { saved -> currentRole = saved },
+    )
+
+    try {
+      val (snapCode, snapBody) = postAction(server.port, "state_snapshot", """{"name":"clean"}""")
+      assertEquals(200, snapCode)
+      assertTrue(snapBody.contains("state:auth_role"))
+
+      currentRole = "EXPIRED_SESSION"
+      val (restoreCode, _) = postAction(server.port, "state_restore", """{"name":"clean"}""")
+      assertEquals(200, restoreCode)
+      assertEquals("MEMBER", currentRole)
+    } finally {
+      server.stop()
+    }
+  }
+
   private class InMemoryParticipant(
     override val namespace: String,
     override val targetName: String,

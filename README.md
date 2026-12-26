@@ -247,6 +247,36 @@ curl -sf -X POST http://127.0.0.1:8787/actions/api_release_held -H 'Content-Type
 
 ---
 
+## In-process State Snapshot & Restore (`state_*`)
+
+When an agent tests three error states in a row (for example: HTTP `500` → token expiry `401` → corrupted local cache), wiping app data with `adb shell pm clear` kills the process, drops `adb forward`, and forces a full re-login every time.
+
+`inapp-mcp` solves this **inside the running debug process**: any registered Room/SQLite DB, SharedPreferences, AndroidX DataStore, and optional in-memory hook (`registerStateSnapshot`) automatically participates in named `state_snapshot` / `state_restore` checkpoints:
+
+```kotlin
+// Already wired automatically when you call registerRoomDatabase / registerSharedPreferences / registerPreferencesDataStore.
+// Optionally include in-memory state (e.g. auth role StateFlow) in the same checkpoint:
+mcp.registerStateSnapshot(
+  name = "auth_role",
+  capture = { currentRole.value },
+  restore = { saved -> currentRole.value = saved },
+)
+```
+
+```sh
+# 1. Capture clean baseline once (raw secrets & BLOBs stay in-process, never returned in JSON)
+curl -sf -X POST http://127.0.0.1:8787/actions/state_snapshot -d '{"name":"baseline"}' | jq .
+
+# 2. Run error state #1, #2, #3 — rolling back Room + Prefs + DataStore + HTTP mocks in milliseconds
+curl -sf -X POST http://127.0.0.1:8787/actions/state_restore -d '{"name":"baseline"}' | jq .
+```
+
+- **Safe on live WAL Room DBs**: restores tables + `sqlite_sequence` inside a single `writableDatabase` transaction (`PRAGMA defer_foreign_keys = ON`, raw `ByteArray` BLOBs preserved, FTS virtual/shadow tables skipped) instead of swapping `.db` files on disk, then fires Room `InvalidationTracker` / `onWrite`.
+- **Safe on SharedPreferences & DataStore**: uses diff-based synchronous `SharedPreferences.Editor.commit()` (preserving `Set<String>` without `editor.clear()` null-key listener quirks) and single-`edit` DataStore diffing so active `Flow` / Compose collectors refresh immediately.
+- **Secret-safe & atomic**: redacted tokens/tables stay strictly in-process memory (never exposed over MCP/HTTP), preflight `allowWrite` checks fail fast before mutating any store, partial failures trigger compensating rollback, and `resetMocks = true` (default) clears leftover HTTP mocks and pending holds.
+
+---
+
 ## Modules
 
 | Debug Artifact | Release No-Op Artifact | Size (`0.2.0`) | Purpose |
@@ -272,6 +302,7 @@ curl -sf -X POST http://127.0.0.1:8787/actions/api_release_held -H 'Content-Type
 | `room` | `db_list_databases`, `db_list_tables`, `db_query`, `db_execute` | Mixed | Table/DDL discovery, safe read-only SQL queries, and opt-in writes with automatic Room `InvalidationTracker` refresh |
 | `prefs` | `prefs_list_files`, `prefs_get_all`, `prefs_set`, `prefs_remove` | Mixed | SharedPreferences inspection with automatic secret redaction, typed writes, and guarded `clearAll` |
 | `datastore` | `datastore_list_stores`, `datastore_get_all`, `datastore_set`, `datastore_remove` | Mixed | Preferences & Typed DataStore inspection with automatic secret redaction, typed writes (`stringSet`/`byteArray` included), guarded `clearAll`, and immediate `Flow` refresh |
+| `core` (`state`) | `state_snapshot`, `state_restore`, `state_list_snapshots`, `state_delete_snapshot` | Mixed | Unified in-process baseline snapshot & rollback across Room/SQLite, SharedPreferences, DataStore, and custom `registerStateSnapshot` hooks (auto-clears leftover HTTP mocks/holds) |
 
 ---
 

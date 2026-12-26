@@ -12,7 +12,11 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import io.github.kezlab.inappmcp.InAppMcpServer
+import io.github.kezlab.inappmcp.McpSnapshotParticipant
+import io.github.kezlab.inappmcp.McpSnapshotPayload
+import io.github.kezlab.inappmcp.SnapshotBudgetExceededException
 import io.github.kezlab.inappmcp.ToolResult
+import io.github.kezlab.inappmcp.registerSnapshotParticipant
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -95,6 +99,7 @@ fun <T> InAppMcpServer.registerTypedDataStore(
   serialize: (T) -> Map<String, Any?>,
   update: (suspend (current: T, key: String, value: String?, type: String) -> T)? = null,
   clear: (suspend (current: T) -> T)? = null,
+  restore: (suspend (current: T, saved: T) -> T)? = null,
   configure: McpDataStoreConfig.() -> Unit = {},
 ) {
   if (!isEnabled) return
@@ -106,7 +111,7 @@ fun <T> InAppMcpServer.registerTypedDataStore(
     RegisteredDataStore(
       name = trimmed,
       kind = DataStoreKind.TYPED,
-      backend = TypedDataStoreBackend(dataStore, serialize, update, clear),
+      backend = TypedDataStoreBackend(dataStore, serialize, update, clear, restore),
       config = cfg,
     ),
   )
@@ -120,11 +125,14 @@ private enum class DataStoreKind(val wireName: String) {
 private sealed interface DataStoreBackend {
   val supportsWrite: Boolean
   val supportsClearAll: Boolean
+  val supportsSnapshotRestore: Boolean
 
   suspend fun readEntries(): Map<String, Any?>
   suspend fun setValue(key: String, rawValue: Any, type: String)
   suspend fun removeKey(key: String)
   suspend fun clearAll()
+  suspend fun captureSnapshot(maxBytes: Long): McpSnapshotPayload
+  suspend fun restoreSnapshot(payload: Any?)
 }
 
 private class PreferencesDataStoreBackend(
@@ -132,6 +140,7 @@ private class PreferencesDataStoreBackend(
 ) : DataStoreBackend {
   override val supportsWrite: Boolean = true
   override val supportsClearAll: Boolean = true
+  override val supportsSnapshotRestore: Boolean = true
 
   override suspend fun readEntries(): Map<String, Any?> {
     val prefs = dataStore.data.first()
@@ -202,6 +211,49 @@ private class PreferencesDataStoreBackend(
   override suspend fun clearAll() {
     dataStore.edit { it.clear() }
   }
+
+  override suspend fun captureSnapshot(maxBytes: Long): McpSnapshotPayload {
+    val prefs = dataStore.data.first()
+    val entries = LinkedHashMap<Preferences.Key<*>, Any>()
+    var totalBytes = 0L
+    for ((key, value) in prefs.asMap()) {
+      val copied = copyDataStoreValue(value)
+      totalBytes += estimateDataStoreEntryBytes(key.name, copied)
+      if (totalBytes > maxBytes) {
+        throw SnapshotBudgetExceededException(
+          "Preferences DataStore exceeded snapshot byte budget ($maxBytes bytes).",
+        )
+      }
+      entries[key] = copied
+    }
+    return McpSnapshotPayload(
+      payload = entries,
+      itemCount = entries.size,
+      approximateBytes = totalBytes,
+      details = linkedMapOf("kind" to DataStoreKind.PREFERENCES.wireName),
+    )
+  }
+
+  @Suppress("UNCHECKED_CAST")
+  override suspend fun restoreSnapshot(payload: Any?) {
+    val target = payload as? Map<Preferences.Key<*>, Any>
+      ?: throw IllegalStateException("Invalid Preferences DataStore snapshot payload.")
+    dataStore.edit { mutable ->
+      val currentMap = mutable.asMap().toMap()
+      for (existingKey in currentMap.keys) {
+        if (!target.containsKey(existingKey)) {
+          mutable.remove(existingKey)
+        }
+      }
+      for ((key, savedValue) in target) {
+        if (currentMap.containsKey(key) && dataStoreValuesEqual(currentMap[key], savedValue)) {
+          continue
+        }
+        val typedKey = key as Preferences.Key<Any>
+        mutable[typedKey] = copyDataStoreValue(savedValue)
+      }
+    }
+  }
 }
 
 private class TypedDataStoreBackend<T>(
@@ -209,9 +261,11 @@ private class TypedDataStoreBackend<T>(
   private val serialize: (T) -> Map<String, Any?>,
   private val update: (suspend (current: T, key: String, value: String?, type: String) -> T)?,
   private val clear: (suspend (current: T) -> T)?,
+  private val restore: (suspend (current: T, saved: T) -> T)?,
 ) : DataStoreBackend {
   override val supportsWrite: Boolean = update != null
   override val supportsClearAll: Boolean = clear != null
+  override val supportsSnapshotRestore: Boolean = restore != null || update != null || clear != null
 
   override suspend fun readEntries(): Map<String, Any?> = serialize(dataStore.data.first())
 
@@ -236,6 +290,41 @@ private class TypedDataStoreBackend<T>(
     val clearer = clear ?: throw UnsupportedOperationException("Typed DataStore does not provide a clear handler.")
     dataStore.updateData { current -> clearer(current) }
   }
+
+  override suspend fun captureSnapshot(maxBytes: Long): McpSnapshotPayload {
+    val value = dataStore.data.first()
+    val projected = serialize(value)
+    var totalBytes = 0L
+    for ((k, v) in projected) {
+      totalBytes += estimateDataStoreEntryBytes(k, v)
+      if (totalBytes > maxBytes) {
+        throw SnapshotBudgetExceededException(
+          "Typed DataStore exceeded snapshot byte budget ($maxBytes bytes).",
+        )
+      }
+    }
+    return McpSnapshotPayload(
+      payload = value,
+      itemCount = projected.size,
+      approximateBytes = totalBytes,
+      details = linkedMapOf("kind" to DataStoreKind.TYPED.wireName),
+    )
+  }
+
+  @Suppress("UNCHECKED_CAST")
+  override suspend fun restoreSnapshot(payload: Any?) {
+    val saved = payload as T
+    val customRestore = restore
+    if (customRestore != null) {
+      dataStore.updateData { current -> customRestore(current, saved) }
+    } else if (supportsSnapshotRestore) {
+      dataStore.updateData { saved }
+    } else {
+      throw UnsupportedOperationException(
+        "Typed DataStore does not support restore. Provide 'update' or 'restore' in registerTypedDataStore.",
+      )
+    }
+  }
 }
 
 private class RegisteredDataStore(
@@ -254,10 +343,51 @@ private class RegisteredDataStore(
   val effectiveAllowClearAll: Boolean
     get() = config.allowWrite && config.allowClearAll && backend.supportsClearAll
 
+  val effectiveAllowSnapshotRestore: Boolean
+    get() = config.allowWrite && backend.supportsSnapshotRestore
+
   fun isRedactedKey(key: String): Boolean {
     val lower = key.lowercase()
     return patternsLower.any { lower.contains(it) }
   }
+}
+
+private class DataStoreSnapshotParticipant(
+  private val store: RegisteredDataStore,
+) : McpSnapshotParticipant {
+  override val namespace: String = "datastore"
+  override val targetName: String = store.name
+
+  override fun restoreGuardError(): String? = when {
+    !store.config.allowWrite -> "DataStore '${store.name}' is configured as read-only."
+    !store.backend.supportsSnapshotRestore ->
+      "Typed DataStore '${store.name}' is read-only. Provide 'update' or 'restore' in registerTypedDataStore to allow state_restore."
+    else -> null
+  }
+
+  override fun capture(maxBytes: Long): McpSnapshotPayload = runWithTimeout(store) {
+    store.backend.captureSnapshot(maxBytes)
+  }
+
+  override fun restore(payload: Any?) {
+    runWithTimeout(store) {
+      store.backend.restoreSnapshot(payload)
+    }
+  }
+
+  private fun <R> runWithTimeout(ds: RegisteredDataStore, block: suspend () -> R): R =
+    try {
+      runBlocking {
+        withTimeout(ds.config.operationTimeoutMs) {
+          block()
+        }
+      }
+    } catch (_: TimeoutCancellationException) {
+      throw IllegalStateException("DataStore '${ds.name}' snapshot operation timed out after ${ds.config.operationTimeoutMs}ms.")
+    } catch (e: InterruptedException) {
+      Thread.currentThread().interrupt()
+      throw IllegalStateException("Interrupted during DataStore '${ds.name}' snapshot operation.", e)
+    }
 }
 
 private class DataStoreRegistry(private val server: InAppMcpServer) {
@@ -269,6 +399,7 @@ private class DataStoreRegistry(private val server: InAppMcpServer) {
   fun register(store: RegisteredDataStore) {
     stores[store.name] = store
     ensureToolsRegistered()
+    server.registerSnapshotParticipant(DataStoreSnapshotParticipant(store))
   }
 
   @Synchronized
@@ -583,6 +714,46 @@ private class DataStoreRegistry(private val server: InAppMcpServer) {
     fun forServer(server: InAppMcpServer): DataStoreRegistry = synchronized(registries) {
       registries.getOrPut(server) { DataStoreRegistry(server) }
     }
+  }
+}
+
+private fun copyDataStoreValue(value: Any): Any = when (value) {
+  is ByteArray -> value.copyOf()
+  is Set<*> -> LinkedHashSet(value.mapNotNull { it as? String })
+  else -> value
+}
+
+private fun dataStoreValuesEqual(a: Any?, b: Any?): Boolean {
+  if (a === b) return true
+  if (a == null || b == null) return false
+  if (a is ByteArray && b is ByteArray) return a.contentEquals(b)
+  if (a is Float && b is Float) return a.toRawBits() == b.toRawBits()
+  if (a is Double && b is Double) return a.toRawBits() == b.toRawBits()
+  if (a is Set<*> && b is Set<*>) return a == b
+  if (a::class != b::class) return false
+  return a == b
+}
+
+private fun estimateDataStoreEntryBytes(key: String, value: Any?): Long {
+  val keyBytes = 32L + key.length * 2L
+  val valueBytes = estimateDataStoreValueBytes(value, depth = 0)
+  return keyBytes + valueBytes
+}
+
+private fun estimateDataStoreValueBytes(value: Any?, depth: Int): Long {
+  if (depth > 8) return 32L
+  return when (value) {
+    null -> 4L
+    is Boolean, is Int, is Float -> 4L
+    is Long, is Double -> 8L
+    is String -> 16L + value.length * 2L
+    is ByteArray -> 16L + value.size.toLong()
+    is Set<*> -> 24L + value.sumOf { estimateDataStoreValueBytes(it, depth + 1) }
+    is Iterable<*> -> 24L + value.sumOf { estimateDataStoreValueBytes(it, depth + 1) }
+    is Map<*, *> -> 32L + value.entries.sumOf { (k, v) ->
+      16L + (k?.toString()?.length ?: 0) * 2L + estimateDataStoreValueBytes(v, depth + 1)
+    }
+    else -> 32L
   }
 }
 

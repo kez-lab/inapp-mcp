@@ -27,3 +27,10 @@ interface McpSnapshotSupport {
 
 @Suppress("UNUSED_PARAMETER")
 fun InAppMcpServer.registerSnapshotParticipant(participant: McpSnapshotParticipant) = Unit
+
+@Suppress("UNUSED_PARAMETER")
+fun <T> InAppMcpServer.registerStateSnapshot(
+  name: String,
+  capture: () -> T,
+  restore: (T) -> Unit,
+) = Unit

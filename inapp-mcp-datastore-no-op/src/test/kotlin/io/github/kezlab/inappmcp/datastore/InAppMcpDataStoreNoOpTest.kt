@@ -34,6 +34,7 @@ class InAppMcpDataStoreNoOpTest {
       serialize = { emptyMap() },
       update = { current, _, _, _ -> current },
       clear = { it },
+      restore = { _, saved -> saved },
     ) {
       redactedKeyPatterns = McpDataStoreConfig.DEFAULT_REDACTED_PATTERNS
     }
