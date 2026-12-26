@@ -2,8 +2,6 @@ package io.github.kezlab.inappmcp.sample
 
 import android.app.Application
 import android.content.Context
-import android.database.sqlite.SQLiteDatabase
-import android.database.sqlite.SQLiteOpenHelper
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
@@ -14,85 +12,40 @@ import io.github.kezlab.inappmcp.InAppMcp
 import io.github.kezlab.inappmcp.InAppMcpServer
 import io.github.kezlab.inappmcp.ToolExposureMode
 import io.github.kezlab.inappmcp.ToolResult
-import io.github.kezlab.inappmcp.registerStateSnapshot
 import io.github.kezlab.inappmcp.datastore.registerPreferencesDataStore
-import io.github.kezlab.inappmcp.ktor.installInAppMcp
-import io.github.kezlab.inappmcp.okhttp.addInAppMcp
 import io.github.kezlab.inappmcp.prefs.registerSharedPreferences
-import io.github.kezlab.inappmcp.retrofit.createWithInAppMcp
+import io.github.kezlab.inappmcp.registerStateSnapshot
 import io.github.kezlab.inappmcp.room.registerSqliteDatabase
-import io.ktor.client.HttpClient
-import io.ktor.client.engine.cio.CIO
+import io.github.kezlab.inappmcp.sample.auth.AuthState
+import io.github.kezlab.inappmcp.sample.auth.UserRole
+import io.github.kezlab.inappmcp.sample.storage.SampleOrdersDbHelper
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
-import okhttp3.OkHttpClient
-import okhttp3.ResponseBody
-import retrofit2.Call
-import retrofit2.Retrofit
-import retrofit2.http.GET
-import retrofit2.http.Path
-import retrofit2.http.Query
-
-interface SampleOrderApi {
-  @GET("orders")
-  fun getOrders(@Query("status") status: String? = null): Call<ResponseBody>
-
-  @GET("orders/{id}")
-  fun getOrder(@Path("id") id: String): Call<ResponseBody>
-}
-
-class SampleOrdersDbHelper(context: Context) : SQLiteOpenHelper(context, "sample_orders.db", null, 1) {
-  override fun onCreate(db: SQLiteDatabase) {
-    db.execSQL(
-      """
-      CREATE TABLE orders (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        code TEXT NOT NULL,
-        status TEXT NOT NULL,
-        total_krw INTEGER NOT NULL
-      )
-      """.trimIndent(),
-    )
-    db.execSQL("INSERT INTO orders (code, status, total_krw) VALUES ('ORD-1001', 'PAID', 39000)")
-    db.execSQL("INSERT INTO orders (code, status, total_krw) VALUES ('ORD-1002', 'SHIPPING', 72000)")
-  }
-
-  override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
-
-  fun countOrders(): Int {
-    readableDatabase.rawQuery("SELECT COUNT(*) FROM orders", null).use { c ->
-      return if (c.moveToFirst()) c.getInt(0) else 0
-    }
-  }
-}
 
 private val Context.sampleSettingsDataStore: DataStore<Preferences> by preferencesDataStore(
   name = "sample_settings",
 )
 
+private data class ShopAppSnapshot(
+  val authState: AuthState,
+  val featureFlags: Map<String, Boolean>,
+  val route: AppRoute,
+)
+
 class SampleApplication : Application() {
   private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-  val currentRole = MutableStateFlow("LOGGED_OUT")
-  val localOrderCount = MutableStateFlow(0)
 
   lateinit var mcpServer: InAppMcpServer
     private set
-  lateinit var orderApi: SampleOrderApi
-    private set
-  lateinit var ktorClient: HttpClient
-    private set
-  lateinit var ordersDb: SampleOrdersDbHelper
+  lateinit var container: AppContainer
     private set
 
   override fun onCreate() {
     super.onCreate()
 
-    ordersDb = SampleOrdersDbHelper(this)
-    localOrderCount.value = ordersDb.countOrders()
-
+    val ordersDb = SampleOrdersDbHelper(this)
     val flagsPrefs = getSharedPreferences("app_flags", Context.MODE_PRIVATE)
     if (!flagsPrefs.contains("onboarding_done")) {
       flagsPrefs.edit()
@@ -106,53 +59,19 @@ class SampleApplication : Application() {
     mcpServer = InAppMcp.start(port = 8787) {
       serverName = "inapp-mcp-sample-android"
       toolExposureMode = ToolExposureMode.COMPACT
-      tool(
-        name = "auth_auto_login",
-        description = "Sign in immediately as member or vip.",
-        schema = {
-          string("role", description = "member or vip", required = true)
-        },
-      ) { args ->
-        val role = args.requireString("role").uppercase()
-        currentRole.value = role
-        ToolResult.text("Signed in as $role")
-      }
-      tool(
-        name = "app_get_state",
-        description = "Return current auth role, local order count, flags, and MCP status.",
-        readOnly = true,
-      ) {
-        ToolResult.json(
-          mapOf(
-            "role" to currentRole.value,
-            "localOrderCount" to ordersDb.countOrders(),
-            "onboardingDone" to flagsPrefs.getBoolean("onboarding_done", false),
-            "mcpEnabled" to mcpServer.isEnabled,
-            "pid" to mcpServer.pid,
-          ),
-        )
-      }
     }
 
-    val okHttp = OkHttpClient.Builder()
-      .addInAppMcp(mcpServer)
-      .build()
+    container = AppContainer(
+      mcpServer = mcpServer,
+      ordersDb = ordersDb,
+    )
 
-    val retrofit = Retrofit.Builder()
-      .baseUrl("https://api.example.invalid/api/v1/")
-      .client(okHttp)
-      .build()
-
-    orderApi = retrofit.createWithInAppMcp<SampleOrderApi>(mcpServer)
-
-    ktorClient = HttpClient(CIO) {
-      installInAppMcp(mcpServer)
-    }
+    registerSampleDomainTools(flagsPrefs)
 
     mcpServer.registerSqliteDatabase(
       name = "orders-db",
       openHelper = ordersDb,
-      onWrite = { localOrderCount.value = ordersDb.countOrders() },
+      onWrite = { container.refreshLocalOrderCount() },
     ) {
       allowWrite = true
       maxRows = 50
@@ -182,9 +101,169 @@ class SampleApplication : Application() {
     )
 
     mcpServer.registerStateSnapshot(
-      name = "auth_role",
-      capture = { currentRole.value },
-      restore = { saved -> currentRole.value = saved },
+      name = "shop_app_state",
+      capture = {
+        ShopAppSnapshot(
+          authState = container.authSessionStore.state.value,
+          featureFlags = container.featureFlagStore.flags.value.toMap(),
+          route = container.currentRoute.value,
+        )
+      },
+      restore = { saved ->
+        container.authSessionStore.restore(saved.authState)
+        container.featureFlagStore.restore(saved.featureFlags)
+        container.navigateTo(saved.route, refresh = saved.route == AppRoute.ORDERS)
+        container.refreshHud("restore(shop_app_state)")
+      },
     )
+  }
+
+  private fun registerSampleDomainTools(flagsPrefs: android.content.SharedPreferences) {
+    mcpServer.registerTool(
+      name = "auth_auto_login",
+      description = "Bypass the login screen and sign in immediately as a member, vip, or expired session.",
+      schema = {
+        string("role", description = "User role to inject: member, vip, or expired", required = true)
+        string("name", description = "Optional display name override")
+        string("navigateTo", description = "Optional route after login: home (default) or orders")
+      },
+    ) { args ->
+      val roleArg = args.requireString("role").lowercase()
+      val customName = args.string("name")
+      val targetRoute = args.string("navigateTo")?.lowercase() ?: "home"
+
+      when (roleArg) {
+        "vip" -> {
+          val user = container.authSessionStore.autoLogin(UserRole.VIP, customName)
+          val route = if (targetRoute == "orders") AppRoute.ORDERS else AppRoute.HOME
+          container.navigateTo(route, refresh = route == AppRoute.ORDERS)
+          container.refreshHud("auth_auto_login(vip)")
+          ToolResult.text("Signed in as VIP (${user.name}, ${user.email}) and navigated to ${route.name}.")
+        }
+        "member" -> {
+          val user = container.authSessionStore.autoLogin(UserRole.MEMBER, customName)
+          val route = if (targetRoute == "orders") AppRoute.ORDERS else AppRoute.HOME
+          container.navigateTo(route, refresh = route == AppRoute.ORDERS)
+          container.refreshHud("auth_auto_login(member)")
+          ToolResult.text("Signed in as MEMBER (${user.name}, ${user.email}) and navigated to ${route.name}.")
+        }
+        "expired" -> {
+          container.authSessionStore.expireSession("In-App MCP가 만료된 세션을 주입했습니다.")
+          container.navigateTo(AppRoute.LOGIN)
+          container.refreshHud("auth_auto_login(expired)")
+          ToolResult.text("Injected expired session state and returned to LOGIN screen.")
+        }
+        else -> ToolResult.error("Unsupported role '$roleArg'. Use member, vip, or expired.")
+      }
+    }
+
+    mcpServer.registerTool(
+      name = "auth_logout",
+      description = "Clear the current user session and return to the login screen.",
+    ) {
+      container.authSessionStore.logout()
+      container.navigateTo(AppRoute.LOGIN)
+      container.refreshHud("auth_logout()")
+      ToolResult.text("Logged out and navigated to LOGIN.")
+    }
+
+    mcpServer.registerTool(
+      name = "feature_flag_set",
+      description = "Toggle a runtime feature flag inside the running Android app (e.g. vip_banner_v2, express_checkout).",
+      schema = {
+        string("key", description = "Feature flag key", required = true)
+        boolean("enabled", description = "Target boolean value", required = true)
+      },
+    ) { args ->
+      val key = args.requireString("key")
+      val enabled = args.boolean("enabled") ?: return@registerTool ToolResult.error("Missing required boolean 'enabled'.")
+      container.featureFlagStore.setFlag(key, enabled)
+      container.refreshHud("feature_flag_set($key=$enabled)")
+      ToolResult.text("Feature flag '$key' set to $enabled.")
+    }
+
+    mcpServer.registerTool(
+      name = "app_navigate",
+      description = "Navigate directly to a screen (login, home, orders) and optionally trigger a fresh API fetch.",
+      schema = {
+        string("route", description = "Target route: login, home, or orders", required = true)
+        boolean("refresh", description = "When true and navigating to orders, triggers a fresh /api/v1/orders call")
+      },
+    ) { args ->
+      val routeArg = args.requireString("route").uppercase()
+      val refresh = args.boolean("refresh") ?: true
+      val route = runCatching { AppRoute.valueOf(routeArg) }.getOrNull()
+        ?: return@registerTool ToolResult.error("Unknown route '$routeArg'. Use login, home, or orders.")
+      container.navigateTo(route, refresh = refresh)
+      container.refreshHud("app_navigate(${route.name.lowercase()})")
+      ToolResult.text("Navigated to ${route.name} (refresh=$refresh).")
+    }
+
+    mcpServer.registerTool(
+      name = "app_get_state",
+      description = "Inspect current internal app state: route, auth session, feature flags, orders UI state, local DB orders, active API mocks, and recent network logs.",
+      readOnly = true,
+    ) {
+      val authMap = when (val auth = container.authSessionStore.state.value) {
+        AuthState.LoggedOut -> mapOf("status" to "LOGGED_OUT")
+        is AuthState.SessionExpired -> mapOf(
+          "status" to "SESSION_EXPIRED",
+          "reason" to auth.reason,
+        )
+        is AuthState.LoggedIn -> mapOf(
+          "status" to "LOGGED_IN",
+          "userId" to auth.user.id,
+          "name" to auth.user.name,
+          "email" to auth.user.email,
+          "role" to auth.user.role.name,
+        )
+      }
+      val ordersUiMap = when (val ui = container.ordersUiState.value) {
+        OrdersUiState.Idle -> mapOf("type" to "IDLE")
+        OrdersUiState.Loading -> mapOf("type" to "LOADING")
+        is OrdersUiState.Empty -> mapOf("type" to "EMPTY", "mocked" to ui.mocked)
+        is OrdersUiState.Success -> mapOf("type" to "SUCCESS", "count" to ui.orders.size, "mocked" to ui.mocked)
+        is OrdersUiState.Error -> mapOf(
+          "type" to "ERROR",
+          "code" to (ui.code ?: -1),
+          "message" to ui.message,
+          "mocked" to ui.mocked,
+        )
+      }
+      val activeMocks = mcpServer.activeMockRules().map { rule ->
+        mapOf(
+          "method" to rule.method,
+          "path" to rule.path,
+          "statusCode" to rule.statusCode,
+          "delayMs" to rule.delayMs,
+        )
+      }
+      val recentLogs = mcpServer.recentNetworkLogs(limit = 8).map { log ->
+        mapOf(
+          "method" to log.method,
+          "path" to log.path,
+          "statusCode" to log.statusCode,
+          "durationMs" to log.durationMs,
+          "mocked" to log.mocked,
+          "responsePreview" to log.responsePreview,
+        )
+      }
+      container.refreshHud("app_get_state()")
+      ToolResult.json(
+        mapOf(
+          "instanceId" to mcpServer.instanceId,
+          "pid" to mcpServer.pid,
+          "mcpEnabled" to mcpServer.isEnabled,
+          "route" to container.currentRoute.value.name,
+          "auth" to authMap,
+          "featureFlags" to container.featureFlagStore.flags.value,
+          "ordersUiState" to ordersUiMap,
+          "localOrderCount" to container.ordersDb.countOrders(),
+          "onboardingDone" to flagsPrefs.getBoolean("onboarding_done", false),
+          "activeMocks" to activeMocks,
+          "recentNetworkLogs" to recentLogs,
+        ),
+      )
+    }
   }
 }

@@ -33,7 +33,7 @@
 
 Instead of pulling in a ~10 MB Ktor Server dependency tree, `:inapp-mcp-core` runs a **`76.7 KB` (`0.2.0`) pure `java.net.ServerSocket` loopback server** (`127.0.0.1`), and the Gradle plugin automatically swaps every module for matching `*-no-op` stubs in `release` and custom build types.
 
-> Related: [Blog post (Korean)](https://kez-lab.org/posts/android-inapp-mcp-server-agent-testing/) &nbsp;·&nbsp; [Full Compose Sample App](https://github.com/kez-lab/android-inapp-mcp-sample) &nbsp;·&nbsp; [Zero-Context Agent Skill (`docs/SKILL.md`)](docs/SKILL.md)
+> Related: [Blog post (Korean)](https://kez-lab.org/posts/android-inapp-mcp-server-agent-testing/) &nbsp;·&nbsp; [Full Compose Sample App (`sample-android`)](sample-android) &nbsp;·&nbsp; [Zero-Context Agent Skill (`docs/SKILL.md`)](docs/SKILL.md)
 
 ---
 
@@ -339,7 +339,7 @@ PASS: Release DEX contains 0 In-App MCP server/runtime/room/prefs references.
 - [Kez Lab (Korean): 앱 안에 MCP 서버를 띄워 AI 에이전트로 자동로그인과 API 모킹 테스트하기](https://kez-lab.org/posts/android-inapp-mcp-server-agent-testing/)
 - [GO Tech Blog (Japanese): iOSアプリにMCPサーバーを組み込み、AIエージェントからデバッグ機能を操作する](https://techblog.goinc.jp/entry/2026/12/20/090000)
 - [Model Context Protocol: Transports (Streamable HTTP)](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports)
-- [Full Compose Demo Sample: kez-lab/android-inapp-mcp-sample](https://github.com/kez-lab/android-inapp-mcp-sample)
+- [Full Compose Demo Sample (ShopMcp): `sample-android/`](sample-android)
 
 ## License
 

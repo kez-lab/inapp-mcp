@@ -1,107 +1,113 @@
 package io.github.kezlab.inappmcp.sample
 
+import android.graphics.Color as AndroidColor
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
-import androidx.compose.foundation.layout.Arrangement
+import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
-import io.ktor.client.request.get
-import io.ktor.client.statement.bodyAsText
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
+import io.github.kezlab.inappmcp.sample.auth.AuthState
+import io.github.kezlab.inappmcp.sample.ui.DebugHudBar
+import io.github.kezlab.inappmcp.sample.ui.HomeScreen
+import io.github.kezlab.inappmcp.sample.ui.LoginScreen
+import io.github.kezlab.inappmcp.sample.ui.OrderScreen
+import io.github.kezlab.inappmcp.sample.ui.theme.ShopMcpSampleTheme
 
 class MainActivity : ComponentActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
-    val app = application as SampleApplication
+    val container = (application as SampleApplication).container
+
+    if (container.mcpServer.isEnabled) {
+      enableEdgeToEdge(
+        statusBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT),
+      )
+    } else {
+      enableEdgeToEdge()
+    }
 
     setContent {
-      MaterialTheme {
-        val role by app.currentRole.collectAsState()
-        val orderCount by app.localOrderCount.collectAsState()
-        val scope = rememberCoroutineScope()
-        var responseText by remember { mutableStateOf("Tap a button after setting a mock via MCP or /actions.") }
+      ShopMcpSampleTheme {
+        Surface(
+          modifier = Modifier.fillMaxSize(),
+          color = MaterialTheme.colorScheme.background,
+        ) {
+          ShopMcpAppRoot(container = container)
+        }
+      }
+    }
+  }
+}
 
-        Scaffold { padding ->
-          Column(
-            modifier = Modifier
-              .fillMaxSize()
-              .padding(padding)
-              .padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-          ) {
-            Text(
-              text = "InAppMcp Library Sample",
-              style = MaterialTheme.typography.headlineSmall,
-            )
-            Card(modifier = Modifier.fillMaxWidth()) {
-              Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-              ) {
-                Text("MCP Enabled: ${app.mcpServer.isEnabled}")
-                Text("MCP: http://127.0.0.1:${app.mcpServer.port}/mcp (COMPACT)")
-                Text("CLI: http://127.0.0.1:${app.mcpServer.port}/actions")
-                Text("Auth Role: $role | Local DB Orders: $orderCount")
+@Composable
+private fun ShopMcpAppRoot(container: AppContainer) {
+  val authState by container.authSessionStore.state.collectAsState()
+  val route by container.currentRoute.collectAsState()
+  val flags by container.featureFlagStore.flags.collectAsState()
+  val localOrderCount by container.localOrderCount.collectAsState()
+  val hudState by container.hudState.collectAsState()
+
+  Column(
+    modifier = Modifier
+      .fillMaxSize()
+      .navigationBarsPadding(),
+  ) {
+    if (hudState.mcpEnabled) {
+      DebugHudBar(hudState = hudState)
+    }
+
+    val contentModifier = if (hudState.mcpEnabled) {
+      Modifier.weight(1f)
+    } else {
+      Modifier.weight(1f).statusBarsPadding()
+    }
+
+    Surface(
+      modifier = contentModifier,
+      color = MaterialTheme.colorScheme.background,
+    ) {
+      val loggedInUser = (authState as? AuthState.LoggedIn)?.user
+      when {
+        loggedInUser == null || route == AppRoute.LOGIN -> {
+          LoginScreen(
+            authState = authState,
+            onLogin = { email, password ->
+              container.authSessionStore.login(email, password).onSuccess {
+                container.navigateTo(AppRoute.HOME)
               }
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-              Button(
-                onClick = {
-                  scope.launch {
-                    responseText = withContext(Dispatchers.IO) {
-                      runCatching {
-                        val res = app.orderApi.getOrders().execute()
-                        val body = res.body()?.string() ?: res.errorBody()?.string().orEmpty()
-                        "Retrofit HTTP ${res.code()}: $body"
-                      }.getOrElse { "Retrofit Error: ${it.message}" }
-                    }
-                  }
-                },
-              ) {
-                Text("Fetch (Retrofit)")
-              }
-              Button(
-                onClick = {
-                  scope.launch {
-                    responseText = withContext(Dispatchers.IO) {
-                      runCatching {
-                        val res = app.ktorClient.get("https://api.example.invalid/api/v1/orders")
-                        "Ktor HTTP ${res.status.value}: ${res.bodyAsText()}"
-                      }.getOrElse { "Ktor Error: ${it.message}" }
-                    }
-                  }
-                },
-              ) {
-                Text("Fetch (Ktor)")
-              }
-            }
-            Card(modifier = Modifier.fillMaxWidth()) {
-              Text(
-                text = responseText,
-                modifier = Modifier.padding(16.dp),
-                style = MaterialTheme.typography.bodyMedium,
-              )
-            }
-          }
+            },
+          )
+        }
+        route == AppRoute.ORDERS -> {
+          OrderScreen(
+            user = loggedInUser,
+            container = container,
+            onBack = { container.navigateTo(AppRoute.HOME) },
+          )
+        }
+        else -> {
+          HomeScreen(
+            user = loggedInUser,
+            featureFlags = flags,
+            localOrderCount = localOrderCount,
+            apiClient = container.apiClient,
+            onOpenOrders = { container.navigateTo(AppRoute.ORDERS, refresh = true) },
+            onLogout = {
+              container.authSessionStore.logout()
+              container.navigateTo(AppRoute.LOGIN)
+            },
+            onProductsLoaded = { container.refreshHud() },
+          )
         }
       }
     }

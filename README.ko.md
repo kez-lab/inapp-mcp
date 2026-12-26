@@ -33,7 +33,7 @@
 
 약 10 MB에 달하는 Ktor Server 의존성 트리를 끌어오지 않고, `:inapp-mcp-core`가 **`76.7 KB` (`0.2.0`) 무의존성 `java.net.ServerSocket` 루프백 서버**(`127.0.0.1`)를 직접 띄웁니다. `release` 및 기타 빌드 타입에서는 Gradle 플러그인이 `*-no-op` 아티팩트로 자동 치환해 배포 APK DEX에 MCP 서버 코드가 **`0바이트`**만 남습니다.
 
-> 관련 자료: [블로그 제작 기록](https://kez-lab.org/posts/android-inapp-mcp-server-agent-testing/) &nbsp;·&nbsp; [Jetpack Compose 데모 샘플 앱](https://github.com/kez-lab/android-inapp-mcp-sample) &nbsp;·&nbsp; [Zero-Context 에이전트 스킬 (`docs/SKILL.md`)](docs/SKILL.md)
+> 관련 자료: [블로그 제작 기록](https://kez-lab.org/posts/android-inapp-mcp-server-agent-testing/) &nbsp;·&nbsp; [Jetpack Compose 샘플 앱 (`sample-android`)](sample-android) &nbsp;·&nbsp; [Zero-Context 에이전트 스킬 (`docs/SKILL.md`)](docs/SKILL.md)
 
 ---
 
@@ -339,7 +339,7 @@ PASS: Release DEX contains 0 In-App MCP server/runtime/room/prefs references.
 - [Kez Lab 블로그: 앱 안에 MCP 서버를 띄워 AI 에이전트로 자동로그인과 API 모킹 테스트하기](https://kez-lab.org/posts/android-inapp-mcp-server-agent-testing/)
 - [GO Tech Blog (일본어): iOSアプリにMCPサーバーを組み込み、AIエージェントからデバッグ機能を操作する](https://techblog.goinc.jp/entry/2026/12/20/090000)
 - [Model Context Protocol: Transports (Streamable HTTP)](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports)
-- [Jetpack Compose 전체 데모 샘플 앱: kez-lab/android-inapp-mcp-sample](https://github.com/kez-lab/android-inapp-mcp-sample)
+- [Jetpack Compose 전체 데모 샘플 앱 (ShopMcp): `sample-android/`](sample-android)
 
 ## 라이선스
 
