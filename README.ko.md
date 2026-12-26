@@ -247,6 +247,36 @@ curl -sf -X POST http://127.0.0.1:8787/actions/api_release_held -H 'Content-Type
 
 ---
 
+## 인프로세스 상태 스냅샷 & 복원 (`state_*`)
+
+에이전트가 3가지 에러 시나리오(예: HTTP `500` → 세션 만료 `401` → 로컬 캐시 오염)를 연속 검증할 때 `adb shell pm clear`를 쓰면 앱 프로세스와 `adb forward` 연결, 로그인 세션이 모두 초기화됩니다.
+
+`inapp-mcp`는 이 문제를 **실행 중인 디버그 프로세스 내부**에서 해결합니다. 등록된 Room/SQLite, SharedPreferences, AndroidX DataStore, 그리고 선택적 인메모리 훅(`registerStateSnapshot`)이 자동으로 `state_snapshot` / `state_restore` 체크포인트에 참여합니다:
+
+```kotlin
+// registerRoomDatabase / registerSharedPreferences / registerPreferencesDataStore 호출 시 자동 참여.
+// 선택적으로 인메모리 상태(예: auth role StateFlow)도 같은 체크포인트에 합류 가능:
+mcp.registerStateSnapshot(
+  name = "auth_role",
+  capture = { currentRole.value },
+  restore = { saved -> currentRole.value = saved },
+)
+```
+
+```sh
+# 1. 클린 베이스라인 1회 캡처 (민감 토큰·BLOB 원본은 프로세스 내부에만 유지, JSON 비노출)
+curl -sf -X POST http://127.0.0.1:8787/actions/state_snapshot -d '{"name":"baseline"}' | jq .
+
+# 2. 에러 시나리오 #1 -> #2 -> #3 사이마다 수 밀리초 만에 Room + Prefs + DataStore + HTTP 목 동시 롤백
+curl -sf -X POST http://127.0.0.1:8787/actions/state_restore -d '{"name":"baseline"}' | jq .
+```
+
+- **열린 WAL Room DB 안전 복원**: `.db` 파일 덮어쓰기 대신 단일 `writableDatabase` 트랜잭션(`PRAGMA defer_foreign_keys = ON`, 원시 `ByteArray` BLOB·`sqlite_sequence` 보존, FTS 가상/섀도우 테이블 보호)으로 복원한 뒤 `InvalidationTracker` / `onWrite`를 즉시 갱신합니다.
+- **SharedPreferences · DataStore 라이브 복원**: `editor.clear()`의 null-key 리스너 문제를 피하는 Diff 기반 동기 `SharedPreferences.Editor.commit()`(`Set<String>` 방어적 복사 포함)과 단일 `DataStore.edit`으로 활성 `Flow` / Compose 구독자를 즉시 갱신합니다.
+- **민감정보 비노출 & 교차 스토어 원자성**: 마스킹 대상 토큰·테이블 원본을 LLM으로 내보내지 않고 인프로세스로 복구하며, 사전 `allowWrite` Fail-Fast 검증, 부분 실패 시 보상 롤백, `resetMocks = true`(기본값)로 잔여 HTTP 목·Hold 일괄 정리를 제공합니다.
+
+---
+
 ## 모듈 구성
 
 | Debug 아티팩트 | Release No-Op 아티팩트 | 크기 (`0.2.0`) | 역할 |
@@ -272,6 +302,7 @@ curl -sf -X POST http://127.0.0.1:8787/actions/api_release_held -H 'Content-Type
 | `room` | `db_list_databases`, `db_list_tables`, `db_query`, `db_execute` | 혼합 | 테이블/DDL 조회, 읽기 전용 SQL 쿼리, 옵트인 쓰기 및 Room `InvalidationTracker` 자동 갱신 |
 | `prefs` | `prefs_list_files`, `prefs_get_all`, `prefs_set`, `prefs_remove` | 혼합 | 민감 키 자동 마스킹이 적용된 SharedPreferences 조회, 타입 지정 쓰기, 보호된 `clearAll` |
 | `datastore` | `datastore_list_stores`, `datastore_get_all`, `datastore_set`, `datastore_remove` | 혼합 | Preferences · Typed DataStore 조회(민감 키 자동 마스킹), 타입 지정 쓰기(`stringSet` · `byteArray` 포함), 보호된 `clearAll`, `Flow` 즉시 반영 |
+| `core` (`state`) | `state_snapshot`, `state_restore`, `state_list_snapshots`, `state_delete_snapshot` | 혼합 | Room/SQLite · SharedPreferences · DataStore · 커스텀 인메모리 상태(`registerStateSnapshot`) 통합 인프로세스 스냅샷 및 롤백 (잔여 HTTP 목/Hold 자동 정리) |
 
 ---
 

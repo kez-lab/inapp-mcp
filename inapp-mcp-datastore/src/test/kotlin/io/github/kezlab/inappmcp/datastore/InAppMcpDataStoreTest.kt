@@ -351,6 +351,121 @@ class InAppMcpDataStoreTest {
     }
   }
 
+  @Test
+  fun `preferences datastore participates in state_snapshot and state_restore preserving secrets, sets, and byteArrays`() = runBlocking {
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    val file = File(tempFolder.newFolder(), "snapshot_prefs.preferences_pb")
+    val dataStore = PreferenceDataStoreFactory.create(scope = scope) { file }
+    val darkKey = booleanPreferencesKey("dark_mode")
+    val tokenKey = stringPreferencesKey("refresh_token")
+    val tagsKey = stringSetPreferencesKey("tags")
+    val blobKey = byteArrayPreferencesKey("raw_blob")
+    val extraKey = stringPreferencesKey("temp_error_marker")
+
+    dataStore.edit { prefs ->
+      prefs[darkKey] = false
+      prefs[tokenKey] = "eyJ-refresh-secret-do-not-leak"
+      prefs[tagsKey] = setOf("a", "b")
+      prefs[blobKey] = byteArrayOf(10, 20, 30)
+    }
+
+    val server = InAppMcp.start(port = 0) {
+      logStartupBanner = false
+    }
+    server.registerPreferencesDataStore("user_settings", dataStore)
+
+    try {
+      val (snapCode, snapBody) = postAction(server.port, "state_snapshot", """{"name":"baseline"}""")
+      assertEquals(200, snapCode)
+      assertTrue(snapBody.contains("datastore:user_settings"))
+      assertFalse(snapBody.contains("eyJ-refresh-secret-do-not-leak"))
+
+      // Dirty state across 2 error cycles and verify full restore each time
+      for (attempt in 1..2) {
+        dataStore.edit { prefs ->
+          prefs[darkKey] = true
+          prefs.remove(tokenKey)
+          prefs[tagsKey] = setOf("dirty_$attempt")
+          prefs[blobKey] = byteArrayOf(99)
+          prefs[extraKey] = "error_$attempt"
+        }
+
+        val (restoreCode, _) = postAction(server.port, "state_restore", """{"name":"baseline"}""")
+        assertEquals(200, restoreCode)
+
+        val restored = dataStore.data.first()
+        assertEquals(false, restored[darkKey])
+        assertEquals("eyJ-refresh-secret-do-not-leak", restored[tokenKey])
+        assertEquals(setOf("a", "b"), restored[tagsKey])
+        assertArrayEquals(byteArrayOf(10, 20, 30), restored[blobKey])
+        assertNull(restored[extraKey])
+      }
+
+      // Read-only config blocks restore
+      server.registerPreferencesDataStore("user_settings", dataStore) {
+        allowWrite = false
+      }
+      val (roCode, roBody) = postAction(server.port, "state_restore", """{"name":"baseline"}""")
+      assertEquals(400, roCode)
+      assertTrue(roBody.contains("read-only"))
+    } finally {
+      server.stop()
+      scope.cancel()
+    }
+  }
+
+  @Test
+  fun `typed datastore supports default and custom state_restore and blocks read-only stores`() = runBlocking {
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    val file = File(tempFolder.newFolder(), "snapshot_typed.pb")
+    val dataStore = DataStoreFactory.create(
+      serializer = FakeSettingsSerializer,
+      scope = scope,
+    ) { file }
+    dataStore.updateData { FakeSettings(theme = "light", nestedToken = "secret-typed-token", refreshCount = 1) }
+
+    val server = InAppMcp.start(port = 0) {
+      logStartupBanner = false
+    }
+
+    // Initially read-only (no update/clear/restore) -> capture works, restore blocked
+    server.registerTypedDataStore(
+      name = "typed_settings",
+      dataStore = dataStore,
+      serialize = { mapOf("theme" to it.theme, "token" to it.nestedToken, "refreshCount" to it.refreshCount) },
+    )
+
+    try {
+      val (snapCode, snapBody) = postAction(server.port, "state_snapshot", """{"name":"typed_clean"}""")
+      assertEquals(200, snapCode)
+      assertFalse(snapBody.contains("secret-typed-token"))
+
+      val (blockedCode, blockedBody) = postAction(server.port, "state_restore", """{"name":"typed_clean"}""")
+      assertEquals(400, blockedCode)
+      assertTrue(blockedBody.contains("read-only"))
+
+      // Re-register with custom restore hook
+      server.registerTypedDataStore(
+        name = "typed_settings",
+        dataStore = dataStore,
+        serialize = { mapOf("theme" to it.theme, "token" to it.nestedToken, "refreshCount" to it.refreshCount) },
+        restore = { _, saved -> saved.copy(refreshCount = saved.refreshCount + 10) },
+      )
+
+      dataStore.updateData { FakeSettings(theme = "broken", nestedToken = "wiped", refreshCount = 99) }
+      val (restoreCode, _) = postAction(server.port, "state_restore", """{"name":"typed_clean"}""")
+      assertEquals(200, restoreCode)
+
+      val after = dataStore.data.first()
+      assertEquals("light", after.theme)
+      assertEquals("secret-typed-token", after.nestedToken)
+      assertEquals(11, after.refreshCount)
+    } finally {
+      server.stop()
+      scope.cancel()
+    }
+  }
+
   private fun postAction(port: Int, action: String, jsonBody: String): Pair<Int, String> {
     val conn = URL("http://127.0.0.1:$port/actions/$action").openConnection() as HttpURLConnection
     conn.requestMethod = "POST"

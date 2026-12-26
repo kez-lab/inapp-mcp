@@ -62,3 +62,32 @@ fun InAppMcpServer.registerSnapshotParticipant(participant: McpSnapshotParticipa
   if (!isEnabled) return
   (this as? McpSnapshotSupport)?.registerSnapshotParticipant(participant)
 }
+
+/**
+ * Register a custom in-memory state hook (for example, a `MutableStateFlow` or session cache)
+ * so it participates in unified `state_snapshot` / `state_restore` checkpoints alongside
+ * Room, SharedPreferences, and DataStore.
+ */
+fun <T> InAppMcpServer.registerStateSnapshot(
+  name: String,
+  capture: () -> T,
+  restore: (T) -> Unit,
+) {
+  if (!isEnabled) return
+  val trimmed = name.trim()
+  require(trimmed.isNotEmpty()) { "State snapshot participant name must not be blank" }
+  @Suppress("UNCHECKED_CAST")
+  registerSnapshotParticipant(
+    object : McpSnapshotParticipant {
+      override val namespace: String = "state"
+      override val targetName: String = trimmed
+
+      override fun capture(maxBytes: Long): McpSnapshotPayload =
+        McpSnapshotPayload(payload = capture(), itemCount = 1, approximateBytes = 0L)
+
+      override fun restore(payload: Any?) {
+        restore(payload as T)
+      }
+    },
+  )
+}

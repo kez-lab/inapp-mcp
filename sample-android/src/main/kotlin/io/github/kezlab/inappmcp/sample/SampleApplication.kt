@@ -14,6 +14,7 @@ import io.github.kezlab.inappmcp.InAppMcp
 import io.github.kezlab.inappmcp.InAppMcpServer
 import io.github.kezlab.inappmcp.ToolExposureMode
 import io.github.kezlab.inappmcp.ToolResult
+import io.github.kezlab.inappmcp.registerStateSnapshot
 import io.github.kezlab.inappmcp.datastore.registerPreferencesDataStore
 import io.github.kezlab.inappmcp.ktor.installInAppMcp
 import io.github.kezlab.inappmcp.okhttp.addInAppMcp
@@ -178,6 +179,12 @@ class SampleApplication : Application() {
     mcpServer.registerPreferencesDataStore(
       name = "sample_settings",
       dataStore = sampleSettingsDataStore,
+    )
+
+    mcpServer.registerStateSnapshot(
+      name = "auth_role",
+      capture = { currentRole.value },
+      restore = { saved -> currentRole.value = saved },
     )
   }
 }

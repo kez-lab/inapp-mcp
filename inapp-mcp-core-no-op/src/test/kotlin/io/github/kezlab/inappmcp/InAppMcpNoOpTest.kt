@@ -41,6 +41,11 @@ class InAppMcpNoOpTest {
       },
     )
     (server as McpSnapshotSupport).clearSnapshots()
+    server.registerStateSnapshot(
+      name = "auth_role",
+      capture = { "LOGGED_OUT" },
+      restore = {},
+    )
     server.stop()
   }
 }

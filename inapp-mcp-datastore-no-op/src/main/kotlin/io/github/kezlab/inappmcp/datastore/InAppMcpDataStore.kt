@@ -43,5 +43,6 @@ fun <T> InAppMcpServer.registerTypedDataStore(
   serialize: (T) -> Map<String, Any?>,
   update: (suspend (current: T, key: String, value: String?, type: String) -> T)? = null,
   clear: (suspend (current: T) -> T)? = null,
+  restore: (suspend (current: T, saved: T) -> T)? = null,
   configure: McpDataStoreConfig.() -> Unit = {},
 ) = Unit
