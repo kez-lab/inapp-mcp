@@ -52,8 +52,14 @@ for label, apk_path in apks.items():
         release_leaks = sum(counts.values())
 
 print("\nPublished artifact sizes:")
+version_name = ""
+for line in Path("gradle.properties").read_text(encoding="utf-8").splitlines():
+    if line.startswith("VERSION_NAME="):
+        version_name = line.split("=", 1)[1].strip()
+        break
+jar_glob = f"inapp-mcp-*/build/libs/inapp-mcp-*-{version_name}.jar" if version_name else "inapp-mcp-*/build/libs/inapp-mcp-*.jar"
 artifacts = sorted(
-    list(Path(".").glob("inapp-mcp-*/build/libs/inapp-mcp-*-0.2.0.jar"))
+    [p for p in Path(".").glob(jar_glob) if not p.name.endswith(("-sources.jar", "-javadoc.jar"))]
     + list(Path(".").glob("inapp-mcp-*/build/outputs/aar/inapp-mcp-*-release.aar"))
 )
 for art in artifacts:

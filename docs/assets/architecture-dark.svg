@@ -66,7 +66,7 @@
   <!-- Core Server box -->
   <rect x="568" y="138" width="200" height="236" rx="10" fill="#1B2430" stroke="#36465C" stroke-width="1.2"/>
   <text x="584" y="164" fill="#F1F5F9" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="13.5" font-weight="700" text-anchor="start">:inapp-mcp-core</text>
-  <text x="584" y="184" fill="#B4FB7E" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="11.5" font-weight="600" text-anchor="start">76.7 KB JAR (0.2.0)</text>
+  <text x="584" y="184" fill="#B4FB7E" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="11.5" font-weight="600" text-anchor="start">145.0 KB JAR (0.3.0)</text>
   <line x1="584" y1="198" x2="752" y2="198" stroke="#263242" stroke-width="1"/>
   <text x="584" y="220" fill="#A4B2C2" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="11.5" font-weight="400" text-anchor="start">· java.net.ServerSocket</text>
   <text x="584" y="240" fill="#A4B2C2" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="11.5" font-weight="400" text-anchor="start">· RFC 8259 MiniJson</text>

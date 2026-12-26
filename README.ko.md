@@ -31,7 +31,7 @@
 
 **inapp-mcp**는 외부 호스트 도구가 접근할 수 없는 **앱 프로세스 내부 3대 제어면(네트워크 · 로컬 저장소 · 도메인 액션)**을 AI 코딩 에이전트에게 순수하게 열어주는 Chucker식 경량 **In-App MCP & HTTP `/actions` 서버** 라이브러리입니다.
 
-약 10 MB에 달하는 Ktor Server 의존성 트리를 끌어오지 않고, `:inapp-mcp-core`가 **`76.7 KB` (`0.2.0`) 무의존성 `java.net.ServerSocket` 루프백 서버**(`127.0.0.1`)를 직접 띄웁니다. `release` 및 기타 빌드 타입에서는 Gradle 플러그인이 `*-no-op` 아티팩트로 자동 치환해 배포 APK DEX에 MCP 서버 코드가 **`0바이트`**만 남습니다.
+약 10 MB에 달하는 Ktor Server 의존성 트리를 끌어오지 않고, `:inapp-mcp-core`가 **`145.0 KB` (`0.3.0`) 무의존성 `java.net.ServerSocket` 루프백 서버**(`127.0.0.1`)를 직접 띄웁니다. `release` 및 기타 빌드 타입에서는 Gradle 플러그인이 `*-no-op` 아티팩트로 자동 치환해 배포 APK DEX에 MCP 서버 코드가 **`0바이트`**만 남습니다.
 
 > 관련 자료: [블로그 제작 기록](https://kez-lab.org/posts/android-inapp-mcp-server-agent-testing/) &nbsp;·&nbsp; [Jetpack Compose 샘플 앱 (`sample-android`)](sample-android) &nbsp;·&nbsp; [Zero-Context 에이전트 스킬 (`docs/SKILL.md`)](docs/SKILL.md)
 
@@ -63,7 +63,7 @@
 
 | 특징 | 상세 내용 |
 | --- | --- |
-| **외부 서버 의존성 0개** | 순수 `java.net.ServerSocket` + 내장 RFC 8259 JSON 파서로 MCP `2025-11-25` Stateless Streamable HTTP를 직접 구현했습니다(`0.2.0` 코어 JAR `76.7 KB`). Ktor Server, `kotlinx-serialization`, Kotlin 메타데이터 버전 충돌이 발생하지 않습니다. |
+| **외부 서버 의존성 0개** | 순수 `java.net.ServerSocket` + 내장 RFC 8259 JSON 파서로 MCP `2025-11-25` Stateless Streamable HTTP를 직접 구현했습니다(`0.3.0` 코어 JAR `145.0 KB`). Ktor Server, `kotlinx-serialization`, Kotlin 메타데이터 버전 충돌이 발생하지 않습니다. |
 | **앱 내부 3대 제어면 통합** | **네트워크**(OkHttp · Retrofit · Ktor Client 3.x 모킹, 지연, Hold & Release, 로그), **로컬 저장소**(Room/SQLite `InvalidationTracker` 자동 갱신, SharedPreferences, AndroidX DataStore Preferences·Typed/Proto `Flow` 즉시 반영 및 민감 키 마스킹), **도메인 액션**(Kotlin `tool(...)` DSL)을 한 번에 연결합니다. |
 | **Chucker식 `*-no-op` 드롭인** | `src/main`에 단 한 번만 연결하면 됩니다. `io.github.kez-lab.inapp-mcp` Gradle 플러그인이 `debug`에는 실구현을, `release`와 커스텀 `buildType`에는 `*-no-op` 스텁을 자동 연결해 배포 DEX에 **`0 B`**만 남깁니다. |
 | **MCP 컨텍스트 폭탄 해결** | 툴이 20개 이상 늘어나도 상시 컨텍스트를 ~250토큰으로 고정하는 **`ToolExposureMode.COMPACT` (2-tool 모드)**와, MCP 등록 없이 `curl` + `jq`로 호출하는 **Zero-Context CLI (`/actions` + [`docs/SKILL.md`](docs/SKILL.md), ~40토큰)**를 모두 지원합니다. |
@@ -105,7 +105,7 @@
 // settings.gradle.kts: pluginManagement { repositories { mavenCentral() } } 필요
 plugins {
   id("com.android.application")
-  id("io.github.kez-lab.inapp-mcp") version "<version>"
+  id("io.github.kez-lab.inapp-mcp") version "0.3.0"
 }
 
 inAppMcp {
@@ -126,21 +126,21 @@ inAppMcp {
 ```kotlin
 dependencies {
   // 네트워크 (Retrofit+OkHttp, OkHttp 단독, Ktor 중 필요한 것 선택)
-  debugImplementation("io.github.kez-lab:inapp-mcp-retrofit:0.2.0")
-  releaseImplementation("io.github.kez-lab:inapp-mcp-retrofit-no-op:0.2.0")
+  debugImplementation("io.github.kez-lab:inapp-mcp-retrofit:0.3.0")
+  releaseImplementation("io.github.kez-lab:inapp-mcp-retrofit-no-op:0.3.0")
 
-  debugImplementation("io.github.kez-lab:inapp-mcp-ktor:0.2.0")
-  releaseImplementation("io.github.kez-lab:inapp-mcp-ktor-no-op:0.2.0")
+  debugImplementation("io.github.kez-lab:inapp-mcp-ktor:0.3.0")
+  releaseImplementation("io.github.kez-lab:inapp-mcp-ktor-no-op:0.3.0")
 
   // 로컬 저장소 (선택)
-  debugImplementation("io.github.kez-lab:inapp-mcp-room:0.2.0")
-  releaseImplementation("io.github.kez-lab:inapp-mcp-room-no-op:0.2.0")
+  debugImplementation("io.github.kez-lab:inapp-mcp-room:0.3.0")
+  releaseImplementation("io.github.kez-lab:inapp-mcp-room-no-op:0.3.0")
 
-  debugImplementation("io.github.kez-lab:inapp-mcp-prefs:0.2.0")
-  releaseImplementation("io.github.kez-lab:inapp-mcp-prefs-no-op:0.2.0")
+  debugImplementation("io.github.kez-lab:inapp-mcp-prefs:0.3.0")
+  releaseImplementation("io.github.kez-lab:inapp-mcp-prefs-no-op:0.3.0")
 
-  debugImplementation("io.github.kez-lab:inapp-mcp-datastore:0.2.0")
-  releaseImplementation("io.github.kez-lab:inapp-mcp-datastore-no-op:0.2.0")
+  debugImplementation("io.github.kez-lab:inapp-mcp-datastore:0.3.0")
+  releaseImplementation("io.github.kez-lab:inapp-mcp-datastore-no-op:0.3.0")
 }
 ```
 
@@ -279,16 +279,16 @@ curl -sf -X POST http://127.0.0.1:8787/actions/state_restore -d '{"name":"baseli
 
 ## 모듈 구성
 
-| Debug 아티팩트 | Release No-Op 아티팩트 | 크기 (`0.2.0`) | 역할 |
+| Debug 아티팩트 | Release No-Op 아티팩트 | 크기 (`0.3.0`) | 역할 |
 | --- | --- | ---: | --- |
-| `inapp-mcp-core` | `inapp-mcp-core-no-op` | `76.7 KB` | 무의존성 루프백 MCP + `/actions` 서버, `COMPACT` 2-tool 모드, 커스텀 `tool(...)` DSL |
-| `inapp-mcp-okhttp` | `inapp-mcp-okhttp-no-op` | `5.4 KB` | `McpOkHttpInterceptor` 및 `OkHttpClient.Builder.addInAppMcp(mcp)` (Hold/Release · `Call.cancel()` 지원) |
+| `inapp-mcp-core` | `inapp-mcp-core-no-op` | `145.0 KB` | 무의존성 루프백 MCP + `/actions` 서버, `COMPACT` 2-tool 모드, `state_*` 스냅샷, 커스텀 `tool(...)` DSL |
+| `inapp-mcp-okhttp` | `inapp-mcp-okhttp-no-op` | `6.9 KB` | `McpOkHttpInterceptor` 및 `OkHttpClient.Builder.addInAppMcp(mcp)` (Hold/Release · `Call.cancel()` 지원) |
 | `inapp-mcp-retrofit` | `inapp-mcp-retrofit-no-op` | `9.4 KB` | `RetrofitEndpointScanner` 및 `Retrofit.createWithInAppMcp<T>(mcp)` (`okhttp` 포함) |
-| `inapp-mcp-ktor` | `inapp-mcp-ktor-no-op` | `10.1 KB` | Ktor Client 3.x용 `McpKtorPlugin` 및 `HttpClientConfig.installInAppMcp(mcp)` (논블로킹 `delay` · 코루틴 Hold) |
-| `inapp-mcp-room` | `inapp-mcp-room-no-op` | `31.5 KB` | `registerRoomDatabase`, `registerSupportSqliteDatabase`, `registerSqliteDatabase` (`db_*` 툴) |
-| `inapp-mcp-prefs` | `inapp-mcp-prefs-no-op` | `21.2 KB` | `registerSharedPreferences` (`prefs_*` 툴, 민감 키 자동 마스킹) |
-| `inapp-mcp-datastore` | `inapp-mcp-datastore-no-op` | `65.9 KB` | `registerPreferencesDataStore` · `registerTypedDataStore` (`datastore_*` 툴, 민감 키 마스킹 · `Flow` 즉시 반영) |
-| `inapp-mcp-gradle-plugin` | *(`*-no-op` 자동 주입)* | `Gradle Plugin` | `io.github.kez-lab.inapp-mcp` — 모든 Android `buildType`에 실구현 / `*-no-op` 자동 연결 |
+| `inapp-mcp-ktor` | `inapp-mcp-ktor-no-op` | `20.2 KB` | Ktor Client 3.x용 `McpKtorPlugin` 및 `HttpClientConfig.installInAppMcp(mcp)` (논블로킹 `delay` · 코루틴 Hold) |
+| `inapp-mcp-room` | `inapp-mcp-room-no-op` | `52.7 KB` | `registerRoomDatabase`, `registerSupportSqliteDatabase`, `registerSqliteDatabase` (`db_*` 툴 · 라이브 스냅샷) |
+| `inapp-mcp-prefs` | `inapp-mcp-prefs-no-op` | `31.4 KB` | `registerSharedPreferences` (`prefs_*` 툴, 민감 키 자동 마스킹 · Diff 스냅샷) |
+| `inapp-mcp-datastore` | `inapp-mcp-datastore-no-op` | `89.8 KB` | `registerPreferencesDataStore` · `registerTypedDataStore` (`datastore_*` 툴, 민감 키 마스킹 · `Flow` 즉시 반영 · 스냅샷) |
+| `inapp-mcp-gradle-plugin` | *(`*-no-op` 자동 주입)* | `19.1 KB` | `io.github.kez-lab.inapp-mcp` — 모든 Android `buildType`에 실구현 / `*-no-op` 자동 연결 |
 
 ---
 
