@@ -1,11 +1,17 @@
 package io.github.kezlab.inappmcp.room
 
 import android.database.Cursor
+import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import androidx.room.RoomDatabase
+import androidx.sqlite.db.SupportSQLiteDatabase
 import androidx.sqlite.db.SupportSQLiteOpenHelper
 import io.github.kezlab.inappmcp.InAppMcpServer
+import io.github.kezlab.inappmcp.McpSnapshotParticipant
+import io.github.kezlab.inappmcp.McpSnapshotPayload
+import io.github.kezlab.inappmcp.SnapshotBudgetExceededException
 import io.github.kezlab.inappmcp.ToolResult
+import io.github.kezlab.inappmcp.registerSnapshotParticipant
 import java.util.WeakHashMap
 import java.util.concurrent.ConcurrentHashMap
 
@@ -28,6 +34,12 @@ class McpDatabaseConfig {
 
   /** Column names whose values are replaced with `***REDACTED***` in `db_query` output (case-insensitive). */
   var redactedColumns: Set<String> = emptySet()
+
+  /** Table names excluded from in-process `state_snapshot` / `state_restore` (case-insensitive). */
+  var excludedSnapshotTables: Set<String> = emptySet()
+
+  /** Maximum in-memory byte budget for a single database snapshot (default: 16 MB). */
+  var maxSnapshotBytes: Long = 16L * 1024L * 1024L
 }
 
 data class McpTableInfo(
@@ -50,6 +62,40 @@ interface McpSqlDatabase {
   fun listTables(includeSchema: Boolean): List<McpTableInfo>
   fun query(sql: String, maxRows: Int): McpQueryResult
   fun execute(sql: String)
+}
+
+/**
+ * In-process snapshot of a single SQL table preserving exact SQLite storage types
+ * (`Null`, `Long`, `Double`, `String`, `ByteArray`).
+ */
+data class McpSqlTableSnapshot(
+  val name: String,
+  val columns: List<String>,
+  val rows: List<List<Any?>>,
+)
+
+/**
+ * In-process snapshot of a registered Room / SQLite database including `sqlite_sequence` state.
+ */
+data class McpSqlDatabaseSnapshot(
+  val tables: List<McpSqlTableSnapshot>,
+  val sqliteSequence: List<Pair<String, Long>> = emptyList(),
+  val totalRows: Int = tables.sumOf { it.rows.size },
+  val approximateBytes: Long = 0L,
+  val skippedVirtualTables: List<String> = emptyList(),
+)
+
+/**
+ * Optional capability implemented by [McpSqlDatabase] backends that support live transactional
+ * in-process snapshot and restore (`state_snapshot` / `state_restore`).
+ */
+interface McpSnapshottableSqlDatabase : McpSqlDatabase {
+  fun captureSnapshot(
+    excludedTables: Set<String>,
+    maxBytes: Long,
+  ): McpSqlDatabaseSnapshot
+
+  fun restoreSnapshot(snapshot: McpSqlDatabaseSnapshot)
 }
 
 /**
@@ -137,6 +183,52 @@ private class RegisteredDatabase(
 ) {
   val redactedTablesLower: Set<String> = config.redactedTables.map { it.trim().lowercase() }.filter { it.isNotEmpty() }.toSet()
   val redactedColumnsLower: Set<String> = config.redactedColumns.map { it.trim().lowercase() }.filter { it.isNotEmpty() }.toSet()
+  val excludedSnapshotTablesLower: Set<String> = config.excludedSnapshotTables.map { it.trim().lowercase() }.filter { it.isNotEmpty() }.toSet()
+}
+
+private class DatabaseSnapshotParticipant(
+  private val db: RegisteredDatabase,
+  private val snapshottable: McpSnapshottableSqlDatabase,
+) : McpSnapshotParticipant {
+  override val namespace: String = "db"
+  override val targetName: String = db.name
+
+  override fun restoreGuardError(): String? =
+    if (db.config.allowWrite) {
+      null
+    } else {
+      "Database '${db.name}' is read-only. Enable allowWrite = true in registerRoomDatabase/registerSqliteDatabase to allow state_restore."
+    }
+
+  override fun capture(maxBytes: Long): McpSnapshotPayload {
+    val effectiveBudget = minOf(
+      maxBytes.coerceAtLeast(0L),
+      db.config.maxSnapshotBytes.coerceAtLeast(1024L),
+    )
+    val snapshot = snapshottable.captureSnapshot(
+      excludedTables = db.excludedSnapshotTablesLower,
+      maxBytes = effectiveBudget,
+    )
+    val details = linkedMapOf<String, Any?>(
+      "tableCount" to snapshot.tables.size,
+      "totalRows" to snapshot.totalRows,
+    )
+    if (snapshot.skippedVirtualTables.isNotEmpty()) {
+      details["skippedVirtualTableCount"] = snapshot.skippedVirtualTables.size
+    }
+    return McpSnapshotPayload(
+      payload = snapshot,
+      itemCount = snapshot.totalRows,
+      approximateBytes = snapshot.approximateBytes,
+      details = details,
+    )
+  }
+
+  override fun restore(payload: Any?) {
+    val snapshot = payload as? McpSqlDatabaseSnapshot
+      ?: throw IllegalStateException("Invalid SQL snapshot payload for database '${db.name}'.")
+    snapshottable.restoreSnapshot(snapshot)
+  }
 }
 
 private class DatabaseRegistry(private val server: InAppMcpServer) {
@@ -145,8 +237,12 @@ private class DatabaseRegistry(private val server: InAppMcpServer) {
   private var toolsRegistered = false
 
   fun register(name: String, backend: McpSqlDatabase, config: McpDatabaseConfig) {
-    databases[name] = RegisteredDatabase(name, backend, config)
+    val registered = RegisteredDatabase(name, backend, config)
+    databases[name] = registered
     ensureToolsRegistered()
+    if (backend is McpSnapshottableSqlDatabase) {
+      server.registerSnapshotParticipant(DatabaseSnapshotParticipant(registered, backend))
+    }
   }
 
   @Synchronized
@@ -433,7 +529,7 @@ internal object McpSqlGuard {
 private class SupportSqliteDatabaseAdapter(
   private val openHelper: SupportSQLiteOpenHelper,
   private val onWrite: (() -> Unit)?,
-) : McpSqlDatabase {
+) : McpSnapshottableSqlDatabase {
   override fun listTables(includeSchema: Boolean): List<McpTableInfo> {
     val db = openHelper.readableDatabase
     val sql = "SELECT name, type, sql FROM sqlite_master WHERE type IN ('table', 'view') AND name NOT LIKE 'sqlite_%' ORDER BY name"
@@ -451,6 +547,79 @@ private class SupportSqliteDatabaseAdapter(
 
   override fun execute(sql: String) {
     openHelper.writableDatabase.execSQL(sql)
+    onWrite?.invoke()
+  }
+
+  override fun captureSnapshot(
+    excludedTables: Set<String>,
+    maxBytes: Long,
+  ): McpSqlDatabaseSnapshot {
+    val db = openHelper.readableDatabase
+    db.beginTransactionNonExclusive()
+    try {
+      val snapshot = captureSupportDatabaseSnapshot(db, excludedTables, maxBytes)
+      db.setTransactionSuccessful()
+      return snapshot
+    } finally {
+      db.endTransaction()
+    }
+  }
+
+  override fun restoreSnapshot(snapshot: McpSqlDatabaseSnapshot) {
+    val db = openHelper.writableDatabase
+    db.beginTransaction()
+    try {
+      db.query("PRAGMA defer_foreign_keys = ON").use { it.moveToFirst() }
+      for (table in snapshot.tables) {
+        db.execSQL("DELETE FROM ${quoteSqlIdentifier(table.name)}")
+      }
+      for (table in snapshot.tables) {
+        if (table.rows.isEmpty() || table.columns.isEmpty()) continue
+        val colList = table.columns.joinToString(", ") { quoteSqlIdentifier(it) }
+        val placeholders = table.columns.joinToString(", ") { "?" }
+        val insertSql = "INSERT INTO ${quoteSqlIdentifier(table.name)} ($colList) VALUES ($placeholders)"
+        db.compileStatement(insertSql).use { stmt ->
+          for (row in table.rows) {
+            stmt.clearBindings()
+            for (i in row.indices) {
+              when (val value = row[i]) {
+                null -> stmt.bindNull(i + 1)
+                is Long -> stmt.bindLong(i + 1, value)
+                is Int -> stmt.bindLong(i + 1, value.toLong())
+                is Double -> stmt.bindDouble(i + 1, value)
+                is Float -> stmt.bindDouble(i + 1, value.toDouble())
+                is String -> stmt.bindString(i + 1, value)
+                is ByteArray -> stmt.bindBlob(i + 1, value)
+                else -> stmt.bindString(i + 1, value.toString())
+              }
+            }
+            stmt.executeInsert()
+          }
+        }
+      }
+      if (hasSqliteSequenceTable { db.query(it) }) {
+        db.compileStatement("DELETE FROM sqlite_sequence WHERE name = ?").use { deleteSeq ->
+          for (table in snapshot.tables) {
+            deleteSeq.clearBindings()
+            deleteSeq.bindString(1, table.name)
+            deleteSeq.executeUpdateDelete()
+          }
+        }
+        if (snapshot.sqliteSequence.isNotEmpty()) {
+          db.compileStatement("INSERT INTO sqlite_sequence (name, seq) VALUES (?, ?)").use { insertSeq ->
+            for ((tableName, seq) in snapshot.sqliteSequence) {
+              insertSeq.clearBindings()
+              insertSeq.bindString(1, tableName)
+              insertSeq.bindLong(2, seq)
+              insertSeq.executeInsert()
+            }
+          }
+        }
+      }
+      db.setTransactionSuccessful()
+    } finally {
+      db.endTransaction()
+    }
     onWrite?.invoke()
   }
 }
@@ -458,7 +627,7 @@ private class SupportSqliteDatabaseAdapter(
 private class AndroidSqliteDatabaseAdapter(
   private val openHelper: SQLiteOpenHelper,
   private val onWrite: (() -> Unit)?,
-) : McpSqlDatabase {
+) : McpSnapshottableSqlDatabase {
   override fun listTables(includeSchema: Boolean): List<McpTableInfo> {
     val db = openHelper.readableDatabase
     val sql = "SELECT name, type, sql FROM sqlite_master WHERE type IN ('table', 'view') AND name NOT LIKE 'sqlite_%' ORDER BY name"
@@ -478,7 +647,257 @@ private class AndroidSqliteDatabaseAdapter(
     openHelper.writableDatabase.execSQL(sql)
     onWrite?.invoke()
   }
+
+  override fun captureSnapshot(
+    excludedTables: Set<String>,
+    maxBytes: Long,
+  ): McpSqlDatabaseSnapshot {
+    val db = openHelper.readableDatabase
+    db.beginTransactionNonExclusive()
+    try {
+      val snapshot = captureAndroidDatabaseSnapshot(db, excludedTables, maxBytes)
+      db.setTransactionSuccessful()
+      return snapshot
+    } finally {
+      db.endTransaction()
+    }
+  }
+
+  override fun restoreSnapshot(snapshot: McpSqlDatabaseSnapshot) {
+    val db = openHelper.writableDatabase
+    db.beginTransaction()
+    try {
+      db.rawQuery("PRAGMA defer_foreign_keys = ON", null).use { it.moveToFirst() }
+      for (table in snapshot.tables) {
+        db.execSQL("DELETE FROM ${quoteSqlIdentifier(table.name)}")
+      }
+      for (table in snapshot.tables) {
+        if (table.rows.isEmpty() || table.columns.isEmpty()) continue
+        val colList = table.columns.joinToString(", ") { quoteSqlIdentifier(it) }
+        val placeholders = table.columns.joinToString(", ") { "?" }
+        val insertSql = "INSERT INTO ${quoteSqlIdentifier(table.name)} ($colList) VALUES ($placeholders)"
+        db.compileStatement(insertSql).use { stmt ->
+          for (row in table.rows) {
+            stmt.clearBindings()
+            for (i in row.indices) {
+              when (val value = row[i]) {
+                null -> stmt.bindNull(i + 1)
+                is Long -> stmt.bindLong(i + 1, value)
+                is Int -> stmt.bindLong(i + 1, value.toLong())
+                is Double -> stmt.bindDouble(i + 1, value)
+                is Float -> stmt.bindDouble(i + 1, value.toDouble())
+                is String -> stmt.bindString(i + 1, value)
+                is ByteArray -> stmt.bindBlob(i + 1, value)
+                else -> stmt.bindString(i + 1, value.toString())
+              }
+            }
+            stmt.executeInsert()
+          }
+        }
+      }
+      if (hasSqliteSequenceTable { db.rawQuery(it, null) }) {
+        db.compileStatement("DELETE FROM sqlite_sequence WHERE name = ?").use { deleteSeq ->
+          for (table in snapshot.tables) {
+            deleteSeq.clearBindings()
+            deleteSeq.bindString(1, table.name)
+            deleteSeq.executeUpdateDelete()
+          }
+        }
+        if (snapshot.sqliteSequence.isNotEmpty()) {
+          db.compileStatement("INSERT INTO sqlite_sequence (name, seq) VALUES (?, ?)").use { insertSeq ->
+            for ((tableName, seq) in snapshot.sqliteSequence) {
+              insertSeq.clearBindings()
+              insertSeq.bindString(1, tableName)
+              insertSeq.bindLong(2, seq)
+              insertSeq.executeInsert()
+            }
+          }
+        }
+      }
+      db.setTransactionSuccessful()
+    } finally {
+      db.endTransaction()
+    }
+    onWrite?.invoke()
+  }
 }
+
+private val INTERNAL_SQLITE_TABLES_LOWER = setOf(
+  "android_metadata",
+  "room_master_table",
+)
+
+internal data class SnapshotTablePlan(
+  val includedTables: List<String>,
+  val skippedVirtualTables: List<String>,
+)
+
+internal fun buildSnapshotTablePlan(
+  rawTables: List<Pair<String, String?>>,
+  excludedTablesLower: Set<String>,
+): SnapshotTablePlan {
+  val virtualTables = rawTables
+    .filter { (_, sql) ->
+      sql?.trimStart()?.startsWith("CREATE VIRTUAL TABLE", ignoreCase = true) == true
+    }
+    .map { it.first }
+  val virtualPrefixesLower = virtualTables.map { "${it.lowercase()}_" }
+  val virtualNamesLower = virtualTables.map { it.lowercase() }.toSet()
+
+  val included = mutableListOf<String>()
+  val skippedVirtual = mutableListOf<String>()
+
+  for ((name, _) in rawTables) {
+    val lower = name.lowercase()
+    if (lower.startsWith("sqlite_") || lower in INTERNAL_SQLITE_TABLES_LOWER) continue
+    if (lower in virtualNamesLower || virtualPrefixesLower.any { lower.startsWith(it) }) {
+      skippedVirtual += name
+      continue
+    }
+    if (lower in excludedTablesLower) continue
+    included += name
+  }
+  return SnapshotTablePlan(
+    includedTables = included.sorted(),
+    skippedVirtualTables = skippedVirtual.sorted(),
+  )
+}
+
+internal fun quoteSqlIdentifier(identifier: String): String =
+  "\"${identifier.replace("\"", "\"\"")}\""
+
+private fun captureSupportDatabaseSnapshot(
+  db: SupportSQLiteDatabase,
+  excludedTablesLower: Set<String>,
+  maxBytes: Long,
+): McpSqlDatabaseSnapshot = captureDatabaseSnapshotWithQuery(
+  excludedTablesLower = excludedTablesLower,
+  maxBytes = maxBytes,
+  runQuery = { sql -> db.query(sql) },
+)
+
+private fun captureAndroidDatabaseSnapshot(
+  db: SQLiteDatabase,
+  excludedTablesLower: Set<String>,
+  maxBytes: Long,
+): McpSqlDatabaseSnapshot = captureDatabaseSnapshotWithQuery(
+  excludedTablesLower = excludedTablesLower,
+  maxBytes = maxBytes,
+  runQuery = { sql -> db.rawQuery(sql, null) },
+)
+
+private fun captureDatabaseSnapshotWithQuery(
+  excludedTablesLower: Set<String>,
+  maxBytes: Long,
+  runQuery: (String) -> Cursor,
+): McpSqlDatabaseSnapshot {
+  val rawTables = mutableListOf<Pair<String, String?>>()
+  runQuery("SELECT name, sql FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name").use { c ->
+    while (c.moveToNext()) {
+      val name = c.getString(0) ?: continue
+      val sql = if (c.isNull(1)) null else c.getString(1)
+      rawTables += name to sql
+    }
+  }
+
+  val plan = buildSnapshotTablePlan(rawTables, excludedTablesLower)
+  val tableSnapshots = mutableListOf<McpSqlTableSnapshot>()
+  var totalRows = 0
+  var totalBytes = 0L
+
+  for (tableName in plan.includedTables) {
+    val columns = mutableListOf<String>()
+    runQuery("PRAGMA table_info(${quoteSqlIdentifier(tableName)})").use { c ->
+      val nameIdx = c.getColumnIndex("name").let { if (it >= 0) it else 1 }
+      while (c.moveToNext()) {
+        val colName = c.getString(nameIdx) ?: continue
+        columns += colName
+      }
+    }
+    if (columns.isEmpty()) {
+      tableSnapshots += McpSqlTableSnapshot(name = tableName, columns = emptyList(), rows = emptyList())
+      continue
+    }
+
+    val colList = columns.joinToString(", ") { quoteSqlIdentifier(it) }
+    val rows = mutableListOf<List<Any?>>()
+    runQuery("SELECT $colList FROM ${quoteSqlIdentifier(tableName)}").use { c ->
+      val colCount = columns.size
+      while (c.moveToNext()) {
+        val row = ArrayList<Any?>(colCount)
+        var rowBytes = 24L
+        for (i in 0 until colCount) {
+          when (c.getType(i)) {
+            Cursor.FIELD_TYPE_NULL -> {
+              row += null
+              rowBytes += 4L
+            }
+            Cursor.FIELD_TYPE_INTEGER -> {
+              row += c.getLong(i)
+              rowBytes += 8L
+            }
+            Cursor.FIELD_TYPE_FLOAT -> {
+              row += c.getDouble(i)
+              rowBytes += 8L
+            }
+            Cursor.FIELD_TYPE_STRING -> {
+              val s = c.getString(i)
+              row += s
+              rowBytes += 16L + (s?.length ?: 0) * 2L
+            }
+            Cursor.FIELD_TYPE_BLOB -> {
+              val bytes = c.getBlob(i)?.copyOf() ?: ByteArray(0)
+              row += bytes
+              rowBytes += 16L + bytes.size.toLong()
+            }
+            else -> {
+              val s = c.getString(i)
+              row += s
+              rowBytes += 16L + (s?.length ?: 0) * 2L
+            }
+          }
+        }
+        totalBytes += rowBytes
+        if (totalBytes > maxBytes) {
+          throw SnapshotBudgetExceededException(
+            "Table '$tableName' exceeded snapshot byte budget ($maxBytes bytes). Add large cache tables to excludedSnapshotTables.",
+          )
+        }
+        rows += row
+        totalRows++
+      }
+    }
+    tableSnapshots += McpSqlTableSnapshot(name = tableName, columns = columns, rows = rows)
+  }
+
+  val includedSet = plan.includedTables.toSet()
+  val sequences = mutableListOf<Pair<String, Long>>()
+  if (hasSqliteSequenceTable(runQuery)) {
+    runQuery("SELECT name, seq FROM sqlite_sequence").use { c ->
+      while (c.moveToNext()) {
+        val tableName = c.getString(0) ?: continue
+        if (tableName in includedSet) {
+          val seq = c.getLong(1)
+          sequences += tableName to seq
+          totalBytes += 24L + tableName.length * 2L
+        }
+      }
+    }
+  }
+
+  return McpSqlDatabaseSnapshot(
+    tables = tableSnapshots,
+    sqliteSequence = sequences,
+    totalRows = totalRows,
+    approximateBytes = totalBytes,
+    skippedVirtualTables = plan.skippedVirtualTables,
+  )
+}
+
+private fun hasSqliteSequenceTable(runQuery: (String) -> Cursor): Boolean =
+  runQuery("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'sqlite_sequence' LIMIT 1").use {
+    it.moveToFirst()
+  }
 
 private fun readTableInfo(cursor: Cursor, includeSchema: Boolean): List<McpTableInfo> {
   val list = mutableListOf<McpTableInfo>()

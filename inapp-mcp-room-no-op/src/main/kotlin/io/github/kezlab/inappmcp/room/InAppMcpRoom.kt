@@ -15,6 +15,8 @@ class McpDatabaseConfig {
   var maxRows: Int = 100
   var redactedTables: Set<String> = emptySet()
   var redactedColumns: Set<String> = emptySet()
+  var excludedSnapshotTables: Set<String> = emptySet()
+  var maxSnapshotBytes: Long = 16L * 1024L * 1024L
 }
 
 data class McpTableInfo(
@@ -33,6 +35,29 @@ interface McpSqlDatabase {
   fun listTables(includeSchema: Boolean): List<McpTableInfo>
   fun query(sql: String, maxRows: Int): McpQueryResult
   fun execute(sql: String)
+}
+
+data class McpSqlTableSnapshot(
+  val name: String,
+  val columns: List<String>,
+  val rows: List<List<Any?>>,
+)
+
+data class McpSqlDatabaseSnapshot(
+  val tables: List<McpSqlTableSnapshot>,
+  val sqliteSequence: List<Pair<String, Long>> = emptyList(),
+  val totalRows: Int = tables.sumOf { it.rows.size },
+  val approximateBytes: Long = 0L,
+  val skippedVirtualTables: List<String> = emptyList(),
+)
+
+interface McpSnapshottableSqlDatabase : McpSqlDatabase {
+  fun captureSnapshot(
+    excludedTables: Set<String>,
+    maxBytes: Long,
+  ): McpSqlDatabaseSnapshot
+
+  fun restoreSnapshot(snapshot: McpSqlDatabaseSnapshot)
 }
 
 @Suppress("UNUSED_PARAMETER")

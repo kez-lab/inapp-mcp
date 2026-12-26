@@ -67,6 +67,8 @@ class InAppMcpConfig {
   var rejectOriginHeader: Boolean = true
   var requireInstanceId: Boolean = false
   var maxLogEntries: Int = 50
+  var maxSnapshots: Int = 5
+  var maxSnapshotBytes: Long = 16L * 1024L * 1024L
   var toolExposureMode: ToolExposureMode = ToolExposureMode.FULL
   var logStartupBanner: Boolean = true
   var logger: ((String) -> Unit)? = null
@@ -115,6 +117,13 @@ class ToolSchemaBuilder {
   ) = Unit
 
   @Suppress("UNUSED_PARAMETER")
+  fun stringArray(
+    name: String,
+    description: String = "",
+    required: Boolean = false,
+  ) = Unit
+
+  @Suppress("UNUSED_PARAMETER")
   fun stringMap(
     name: String,
     description: String = "",
@@ -136,6 +145,7 @@ class ToolArgs(private val raw: Map<String, Any?> = emptyMap()) {
   fun long(name: String): Long? = null
   fun double(name: String): Double? = null
   fun boolean(name: String): Boolean? = null
+  fun stringList(name: String): List<String>? = null
   fun stringMap(name: String): Map<String, String>? = null
   fun objectMap(name: String): Map<String, Any?>? = null
   fun rawMap(): Map<String, Any?> = raw
@@ -185,7 +195,7 @@ data class EndpointDescriptor(
   val returnType: String = "",
 )
 
-private object NoOpInAppMcpServer : InAppMcpServer, MockHoldSupport {
+private object NoOpInAppMcpServer : InAppMcpServer, MockHoldSupport, McpSnapshotSupport {
   override val isEnabled: Boolean = false
   override val isRunning: Boolean = false
   override val port: Int = -1
@@ -211,4 +221,6 @@ private object NoOpInAppMcpServer : InAppMcpServer, MockHoldSupport {
   override fun registerEndpoints(endpoints: List<EndpointDescriptor>) = Unit
   override fun registeredEndpoints(): List<EndpointDescriptor> = emptyList()
   override fun dispatchMockRule(method: String, path: String): MockDispatch = MockDispatch.NoMatch
+  override fun registerSnapshotParticipant(participant: McpSnapshotParticipant) = Unit
+  override fun clearSnapshots() = Unit
 }

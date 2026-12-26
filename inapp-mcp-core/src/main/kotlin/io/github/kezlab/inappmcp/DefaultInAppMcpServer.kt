@@ -9,7 +9,7 @@ import java.util.concurrent.TimeUnit
 internal class DefaultInAppMcpServer(
   private val requestedPort: Int,
   private val config: InAppMcpConfig,
-) : InAppMcpServer, MockHoldSupport {
+) : InAppMcpServer, MockHoldSupport, McpSnapshotSupport {
   override val isEnabled: Boolean = true
   override val instanceId: String = UUID.randomUUID().toString()
   override val pid: Long = resolveProcessId()
@@ -20,6 +20,12 @@ internal class DefaultInAppMcpServer(
   private val holds = LinkedHashMap<String, HeldEntry>()
   private val networkLogs = ArrayDeque<NetworkLogEntry>()
   private val endpoints = CopyOnWriteArrayList<EndpointDescriptor>()
+  private val snapshotCoordinator = SnapshotCoordinator(
+    server = this,
+    maxSnapshots = config.maxSnapshots.coerceAtLeast(1),
+    maxSnapshotBytes = config.maxSnapshotBytes.coerceAtLeast(1024L),
+    resetMocks = { clearMockRulesAndHolds(null) },
+  )
 
   @Volatile
   private var stopping: Boolean = false
@@ -73,7 +79,16 @@ internal class DefaultInAppMcpServer(
       httpServer = null
     }
     notifyPending(pending)
+    snapshotCoordinator.clearAll()
     serverToStop?.stop()
+  }
+
+  override fun registerSnapshotParticipant(participant: McpSnapshotParticipant) {
+    snapshotCoordinator.registerParticipant(participant)
+  }
+
+  override fun clearSnapshots() {
+    snapshotCoordinator.clearAll()
   }
 
   override fun registerTool(
@@ -701,6 +716,8 @@ internal class DefaultInAppMcpServer(
           "activeMockCount" to activeMockRules().size,
           "activeHeldCount" to listHeldSnapshots().size,
           "registeredEndpointCount" to endpoints.size,
+          "snapshotParticipantCount" to snapshotCoordinator.participantCount(),
+          "snapshotCount" to snapshotCoordinator.snapshotCount(),
           "webviewDevtoolsSocket" to if (pid > 0) "localabstract:webview_devtools_remote_$pid" else null,
         ),
       )
