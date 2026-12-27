@@ -187,8 +187,10 @@ mcp.registerPreferencesDataStore("user_settings", userSettingsDataStore)
 
 ### 3. Connect via Zero-Context CLI or MCP
 
+With multiple emulators, run `python3 scripts/mcp_devices.py list` to identify each app. [Connect by serial](docs/multiple-emulators.md) to get one MCP URL per emulator. For one device, use the commands below.
+
 ```sh
-adb forward tcp:8787 tcp:8787
+adb forward --no-rebind tcp:8787 tcp:8787
 
 # Option A: Zero-Context CLI (no MCP registration needed; pair with docs/SKILL.md)
 curl -sf http://127.0.0.1:8787/actions | jq .
