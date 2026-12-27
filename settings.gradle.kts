@@ -32,3 +32,7 @@ include(":inapp-mcp-datastore")
 include(":inapp-mcp-datastore-no-op")
 include(":inapp-mcp-gradle-plugin")
 include(":sample-android")
+
+include(":sample-multimodule")
+include(":sample-multimodule:counter")
+include(":sample-multimodule:history")
