@@ -31,7 +31,7 @@
 
 **inapp-mcp** is a pure, Chucker-style **In-App MCP & HTTP `/actions` Server** library for Android and JVM/Kotlin apps. It exposes the three internal control planes that host-side tools cannot reach from outside the process—**Network**, **Local Storage**, and **App Domain Actions**—with **zero runtime server dependencies** and **`0 bytes`** shipped in your release APK.
 
-Instead of pulling in a ~10 MB Ktor Server dependency tree, `:inapp-mcp-core` runs a **`145.0 KB` (`0.3.0`) pure `java.net.ServerSocket` loopback server** (`127.0.0.1`), and the Gradle plugin automatically swaps every module for matching `*-no-op` stubs in `release` and custom build types.
+Instead of pulling in a ~10 MB Ktor Server dependency tree, `:inapp-mcp-core` runs a **`145.0 KB` (`0.3.1`) pure `java.net.ServerSocket` loopback server** (`127.0.0.1`), and the Gradle plugin automatically swaps every module for matching `*-no-op` stubs in `release` and custom build types.
 
 > Related: [Blog post (Korean)](https://kez-lab.org/posts/android-inapp-mcp-server-agent-testing/) &nbsp;·&nbsp; [Full Compose Sample App (`sample-android`)](sample-android) &nbsp;·&nbsp; [Zero-Context Agent Skill (`docs/SKILL.md`)](docs/SKILL.md)
 
@@ -63,7 +63,7 @@ Instead of pulling in a ~10 MB Ktor Server dependency tree, `:inapp-mcp-core` ru
 
 | Capability | What it gives you |
 | --- | --- |
-| **Zero external server deps** | Pure `java.net.ServerSocket` + built-in RFC 8259 JSON parser implementing MCP `2025-11-25` Stateless Streamable HTTP (`145.0 KB` core JAR in `0.3.0`). Zero Ktor Server, zero `kotlinx-serialization`, zero Kotlin metadata lock-in. |
+| **Zero external server deps** | Pure `java.net.ServerSocket` + built-in RFC 8259 JSON parser implementing MCP `2025-11-25` Stateless Streamable HTTP (`145.0 KB` core JAR in `0.3.1`). Zero Ktor Server, zero `kotlinx-serialization`, zero Kotlin metadata lock-in. |
 | **Three internal control planes** | **Network** (OkHttp, Retrofit, Ktor Client 3.x mocks, latency, Hold & Release, logs), **Local Storage** (Room/SQLite with `InvalidationTracker` UI refresh, SharedPreferences, and AndroidX DataStore Preferences & Typed/Proto with live `Flow` refresh & secret redaction), and **App Domain Actions** via Kotlin `tool(...)` DSL. |
 | **Chucker-style `*-no-op` drop-in** | Write wiring once in `src/main`. The `io.github.kez-lab.inapp-mcp` Gradle plugin auto-wires real implementations into `debug` and `*-no-op` stubs into `release` and every other build type (`0 B` in release DEX). |
 | **No MCP context bloat** | Choose **`ToolExposureMode.COMPACT`** (2 meta-tools capped at ~250 tokens) or **Zero-Context CLI** (`GET /actions` + `POST /actions/{name}` with [`docs/SKILL.md`](docs/SKILL.md) at ~40 tokens idle). |
@@ -107,7 +107,7 @@ Automatically wires real artifacts into `debug` (or your `enabledBuildTypes`) an
 // settings.gradle.kts: ensure pluginManagement { repositories { mavenCentral() } }
 plugins {
   id("com.android.application")
-  id("io.github.kez-lab.inapp-mcp") version "0.3.0"
+  id("io.github.kez-lab.inapp-mcp") version "0.3.1"
 }
 
 inAppMcp {
@@ -128,21 +128,21 @@ inAppMcp {
 ```kotlin
 dependencies {
   // Network (choose Retrofit+OkHttp, OkHttp-only, and/or Ktor)
-  debugImplementation("io.github.kez-lab:inapp-mcp-retrofit:0.3.0")
-  releaseImplementation("io.github.kez-lab:inapp-mcp-retrofit-no-op:0.3.0")
+  debugImplementation("io.github.kez-lab:inapp-mcp-retrofit:0.3.1")
+  releaseImplementation("io.github.kez-lab:inapp-mcp-retrofit-no-op:0.3.1")
 
-  debugImplementation("io.github.kez-lab:inapp-mcp-ktor:0.3.0")
-  releaseImplementation("io.github.kez-lab:inapp-mcp-ktor-no-op:0.3.0")
+  debugImplementation("io.github.kez-lab:inapp-mcp-ktor:0.3.1")
+  releaseImplementation("io.github.kez-lab:inapp-mcp-ktor-no-op:0.3.1")
 
   // Local Storage (optional)
-  debugImplementation("io.github.kez-lab:inapp-mcp-room:0.3.0")
-  releaseImplementation("io.github.kez-lab:inapp-mcp-room-no-op:0.3.0")
+  debugImplementation("io.github.kez-lab:inapp-mcp-room:0.3.1")
+  releaseImplementation("io.github.kez-lab:inapp-mcp-room-no-op:0.3.1")
 
-  debugImplementation("io.github.kez-lab:inapp-mcp-prefs:0.3.0")
-  releaseImplementation("io.github.kez-lab:inapp-mcp-prefs-no-op:0.3.0")
+  debugImplementation("io.github.kez-lab:inapp-mcp-prefs:0.3.1")
+  releaseImplementation("io.github.kez-lab:inapp-mcp-prefs-no-op:0.3.1")
 
-  debugImplementation("io.github.kez-lab:inapp-mcp-datastore:0.3.0")
-  releaseImplementation("io.github.kez-lab:inapp-mcp-datastore-no-op:0.3.0")
+  debugImplementation("io.github.kez-lab:inapp-mcp-datastore:0.3.1")
+  releaseImplementation("io.github.kez-lab:inapp-mcp-datastore-no-op:0.3.1")
 }
 ```
 
@@ -283,7 +283,7 @@ curl -sf -X POST http://127.0.0.1:8787/actions/state_restore -d '{"name":"baseli
 
 ## Modules
 
-| Debug Artifact | Release No-Op Artifact | Size (`0.3.0`) | Purpose |
+| Debug Artifact | Release No-Op Artifact | Size (`0.3.1`) | Purpose |
 | --- | --- | ---: | --- |
 | `inapp-mcp-core` | `inapp-mcp-core-no-op` | `145.0 KB` | Zero-dependency loopback MCP + `/actions` server, `COMPACT` 2-tool mode, `state_*` snapshots, custom `tool(...)` DSL |
 | `inapp-mcp-okhttp` | `inapp-mcp-okhttp-no-op` | `6.9 KB` | `McpOkHttpInterceptor` & `OkHttpClient.Builder.addInAppMcp(mcp)` (with hold/release & `Call.cancel()`) |

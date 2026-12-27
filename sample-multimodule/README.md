@@ -14,7 +14,7 @@ The sample uses the existing InApp MCP core API. Two Android libraries own their
 
 ## Wire an existing project
 
-1. Add `debugImplementation("io.github.kez-lab:inapp-mcp-core:0.3.0")` to the app and each participating Android library. This repository uses the local core project. Keep the app's normal module dependencies.
+1. Add `debugImplementation("io.github.kez-lab:inapp-mcp-core:0.3.1")` to the app and each participating Android library. This repository uses the local core project. Keep the app's normal module dependencies.
 2. Define an `InAppMcpConfig` extension in each library's `src/debug`. The [counter](counter/src/debug/kotlin/io/github/kezlab/taps/counter/CounterTools.kt) resolves the resumed screen and an existing model on the main thread. The [history](history/src/debug/kotlin/io/github/kezlab/taps/history/HistoryTools.kt) reads one saved aggregate.
 3. Call the extensions inside [DebugApplication](src/debug/kotlin/io/github/kezlab/taps/DebugApplication.kt). Select that class and request INTERNET in the [app debug manifest](src/debug/AndroidManifest.xml). If you already have an Application, retain its initialization in the debug variant. Give every tool a unique name.
 

@@ -13,7 +13,9 @@ Each device runs its own in-app server. Use the serial to select an emulator and
 
 ## Quick start
 
-Run a debug app with InApp MCP on each emulator. From this checkout, use Python 3.8+ and ADB on your PATH. These commands need no extra Python packages or changes to the Android app.
+Run a debug app with InApp MCP on each emulator. Use Python 3.8+ and ADB on your PATH. The CLI runs on the host and also works with apps using InApp MCP 0.3.0.
+
+Use the commands below from this checkout. You can also [download the standalone CLI](https://github.com/kez-lab/inapp-mcp/releases/download/v0.3.1/mcp_devices.py) and replace `scripts/mcp_devices.py` with the downloaded path. No extra Python packages are required.
 
 ```sh
 python3 scripts/mcp_devices.py list
