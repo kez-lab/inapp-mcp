@@ -95,6 +95,8 @@
 
 [Maven Central](https://central.sonatype.com/search?q=g%3Aio.github.kez-lab+inapp-mcp)에 배포되어 있습니다(`mavenCentral()`).
 
+[디버그 전용 멀티 모듈 예제](sample-multimodule/README.md#한국어-가이드) · DebugApplication에서 한 번 등록하고 호출할 때마다 현재 화면을 조회합니다.
+
 ### 1. 의존성 추가
 
 #### 방법 A: Gradle 플러그인 (권장 — `*-no-op` 수동 페어링 불필요)

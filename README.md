@@ -95,6 +95,8 @@ Exposing 20+ tools in standard MCP `tools/list` consumes **~2,500–4,000 tokens
 
 Published on [Maven Central](https://central.sonatype.com/search?q=g%3Aio.github.kez-lab+inapp-mcp) (`mavenCentral()`).
 
+[Debug-only multi-module sample](sample-multimodule/README.md) · Register once in DebugApplication and resolve the current screen on each call.
+
 ### 1. Add dependencies
 
 #### Option A: Gradle Plugin (recommended — zero manual `*-no-op` pairing)
